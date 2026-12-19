@@ -1,6 +1,6 @@
 # ⚡ The Weird Machines Atlas
 
-An interactive field guide, `printf (%n)` deep-dive, and curated repository of **30 Weird Machines** emerging from file formats, libc functions, fonts, CSS stylesheets, and CPU hardware — built with zero external dependencies.
+An interactive field guide, `printf (%n)` deep-dive, and curated repository of **59 Weird Machines** emerging from file formats, libc functions, fonts, protocols, compilers, CSS stylesheets, video games, and CPU hardware — built with zero external dependencies.
 
 ## Running Locally
 
@@ -24,7 +24,7 @@ weird-machines/
 ├── README.md                     # Project overview & quickstart
 ├── CONTRIBUTING.md               # Schema & guidelines for adding specimens
 ├── data/
-│   └── specimens.json            # Canonical dataset of 30 curated specimens
+│   └── specimens.json            # Canonical dataset of 59 curated specimens
 ├── guides/
 │   └── printf-weird-machine.md   # Standalone Printf-Oriented Programming guide
 ├── styles/
@@ -50,7 +50,7 @@ weird-machines/
     │   ├── hero.js               # Mental model & Chomsky spectrum controls
     │   ├── printfGuide.js        # printf (%n) deep-dive tabs
     │   ├── catalog.js            # Filterable catalog, inspection modal & custom specimen form
-    │   └── timeline.js           # Chronological timeline (1989–2026) & era filters
+    │   └── timeline.js           # Chronological timeline (1970–2026) & era filters
     └── labs/
         ├── index.js              # Lab tab switcher & controller
         ├── printfVm.js           # Lab 1: printf (%n) VM simulator
@@ -68,4 +68,4 @@ weird-machines/
   2. Pure-CSS Rule 110 Gate & 5×4 Runner
   3. Polyglot X-Ray (PNG + PDF + ZIP)
   4. OpenType `GSUB` Ligature Engine (AtlasMon / Fontemon)
-- **Filterable Catalog & Timeline**: Search and filter 30 specimens across 6 categories, inspect their anatomy, or add custom specimens locally.
+- **Filterable Catalog & Timeline**: Search and filter 59 specimens across 7 categories, inspect their anatomy, or add custom specimens locally.

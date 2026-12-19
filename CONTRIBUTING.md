@@ -10,7 +10,7 @@ Add a new entry to `data/specimens.json` following this schema:
 {
   "id": "unique-slug",
   "name": "Specimen Name",
-  "category": "Libc / Format Strings | Images & Media | Documents & Fonts | Binaries & Hardware | Games & Esoterica | Anti-Weird Formats",
+  "category": "Libc / Format Strings | Images & Media | Documents & Fonts | Binaries & Hardware | Protocols & Compilers | Games & Esoterica | Anti-Weird Formats",
   "year": "2026",
   "yearSort": 2026,
   "power": "Turing-Complete | Bounded / Unrolled | Finite State | Parser Differential | Zero Weirdness",

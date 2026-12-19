@@ -760,5 +760,709 @@
     "useCases": "Safe in-kernel networking, observability, and security filtering across Linux.",
     "defenses": "Prevents weird-machine loops and memory escapes before execution begins.",
     "links": []
+  },
+  {
+    "id": "rop",
+    "name": "ROP (Return-Oriented Programming)",
+    "category": "Binaries & Hardware",
+    "year": "2007",
+    "yearSort": 2007,
+    "power": "Turing-Complete",
+    "origin": "Weaponized",
+    "weirdness": 5,
+    "hook": "The textbook weird machine: chaining existing instruction snippets ending in RET turns the call stack into a Turing-complete virtual CPU under W^X.",
+    "summary": "Introduced by Hovav Shacham in 2007, ROP defeats Data Execution Prevention (DEP/NX) by executing zero injected shellcode—using the stack pointer as a program counter over short gadget sequences already mapped in libc.",
+    "explanation": "By overflowing a return address and laying out a chain of gadget addresses and immediate values on the stack, each RET instruction dispatches the next gadget, synthesizing load, store, arithmetic, and conditional branching.",
+    "anatomy": {
+      "memory": "Corrupted call stack acting as instruction tape + process RAM",
+      "logic": "Existing executable instruction gadgets ending in RET",
+      "clock": "Each RET pops the next gadget address into the instruction pointer"
+    },
+    "useCases": "Universal post-DEP exploitation primitive across x86, ARM, MIPS, and RISC-V; foundational archetype of weird-machine theory.",
+    "defenses": "ASLR, Pointer Authentication (PAC), Shadow Stacks (Intel CET), Control-Flow Integrity (CFI), memory-safe languages.",
+    "links": [
+      {
+        "label": "CCS 2007 Paper (Shacham)",
+        "url": "https://hovav.net/ucsd/dist/geometry.pdf",
+        "type": "paper"
+      }
+    ]
+  },
+  {
+    "id": "srop",
+    "name": "SROP (Sigreturn-Oriented Programming)",
+    "category": "Binaries & Hardware",
+    "year": "2014",
+    "yearSort": 2014,
+    "power": "Turing-Complete",
+    "origin": "Weaponized",
+    "weirdness": 5,
+    "hook": "Abuses Unix signal delivery so a single forged sigreturn frame loads every CPU register at once without hunting for gadgets.",
+    "summary": "Presented by Erik Bosman and Herbert Bos at IEEE S&P 2014, SROP crafts a fake ucontext/sigcontext structure on the stack and invokes sigreturn, turning the OS kernel’s signal-restoration path into a portable weird machine.",
+    "explanation": "Because Unix kernels treat signal restoration as stateless and trust the saved context stored on the user stack, a single sigreturn syscall gadget lets an attacker set all registers—including RIP, RSP, and syscall arguments—in one step.",
+    "anatomy": {
+      "memory": "Forged ucontext / sigcontext signal frame on the stack",
+      "logic": "Kernel sigreturn register-restoration path + chained frames",
+      "clock": "Repeated sigreturn syscall invocations"
+    },
+    "useCases": "IEEE S&P 2014 Framing Signals; portable exploitation in minimal/static binaries lacking classic ROP gadgets.",
+    "defenses": "Signal frame cookies/canaries, ASLR, seccomp filtering, Pointer Authentication (PAC), shadow stacks.",
+    "links": [
+      {
+        "label": "IEEE S&P 2014 Paper",
+        "url": "https://www.cs.vu.nl/~herbertb/papers/srop_sp14.pdf",
+        "type": "paper"
+      }
+    ]
+  },
+  {
+    "id": "dop",
+    "name": "DOP (Data-Oriented Programming)",
+    "category": "Binaries & Hardware",
+    "year": "2016",
+    "yearSort": 2016,
+    "power": "Turing-Complete",
+    "origin": "Weaponized",
+    "weirdness": 5,
+    "hook": "Turing-complete computation using only legitimate program loops and corrupted non-control data—completely bypassing Control-Flow Integrity.",
+    "summary": "Demonstrated by Hong Hu et al. (IEEE S&P 2016), DOP chains data-oriented gadgets inside existing application loops by corrupting pointers and variables while keeping every branch and return strictly legal under CFI.",
+    "explanation": "Instead of hijacking RIP, an attacker feeds crafted inputs that steer legitimate dispatcher loops over attacker-corrupted memory pointers, implementing arithmetic, dereferences, and conditional assignment purely in the data plane.",
+    "anatomy": {
+      "memory": "Corrupted heap/stack variables, pointers, and selector flags",
+      "logic": "Legitimate load/store/add data gadgets inside normal code paths",
+      "clock": "Application’s own protocol or request-handling dispatcher loops"
+    },
+    "useCases": "IEEE S&P 2016 demonstrations against ProFTPD and real-world C servers under full CFI.",
+    "defenses": "Memory safety (Rust, bounds checking), Data-Flow Integrity (DFI), hardware memory tagging (ARM MTE).",
+    "links": [
+      {
+        "label": "IEEE S&P 2016 Paper (Hu et al.)",
+        "url": "https://ieeexplore.ieee.org/document/7546548",
+        "type": "paper"
+      }
+    ]
+  },
+  {
+    "id": "glibc-fsop",
+    "name": "glibc FSOP (_IO_FILE) & Heap \"House of\" Techniques",
+    "category": "Libc / Format Strings",
+    "year": "2005–Present",
+    "yearSort": 2005,
+    "power": "Turing-Complete",
+    "origin": "Weaponized",
+    "weirdness": 5,
+    "hook": "Corrupting glibc ptmalloc metadata and _IO_FILE stream vtables turns standard C file I/O and malloc/free into an exploit weird machine.",
+    "summary": "Classic \"House of\" recipes (Force, Spirit, Orange, Apple) abuse heap chunk headers and glibc’s FILE* stream structures so routine calls like exit(), puts(), or fclose() walk attacker-controlled vtables and pointers.",
+    "explanation": "glibc stores linked lists of _IO_FILE_plus structs containing virtual function tables and buffer pointers; combined with ptmalloc freelist manipulation, heap corruption becomes arbitrary read/write and code execution.",
+    "anatomy": {
+      "memory": "ptmalloc chunk headers, tcache/fastbins, and _IO_FILE_plus structs",
+      "logic": "Allocator unlink/coalesce logic & _IO_jump_t vtable dispatchers",
+      "clock": "Routine malloc/free calls and stream flushes on exit() or I/O"
+    },
+    "useCases": "Decades of Linux pwn techniques (House of Force, House of Orange, House of Apple 2) in real CVEs and CTFs.",
+    "defenses": "glibc vtable section verification (IO_validate_vtable), safe-linking, hardened allocators (scudo, mimalloc), memory-safe languages.",
+    "links": [
+      {
+        "label": "shellphish/how2heap",
+        "url": "https://github.com/shellphish/how2heap",
+        "type": "repo"
+      }
+    ]
+  },
+  {
+    "id": "ghostscript",
+    "name": "PostScript / Ghostscript -dSAFER Escapes",
+    "category": "Documents & Fonts",
+    "year": "2018–2024",
+    "yearSort": 2024,
+    "power": "Turing-Complete",
+    "origin": "Weaponized",
+    "weirdness": 5,
+    "hook": "A full stack-based programming language disguised as a printable document format—repeatedly breaking out of Ghostscript’s -dSAFER sandbox.",
+    "summary": "PostScript is a Turing-complete stack language embedded behind PDF/EPS thumbnailers and ImageMagick delegates. Fixed CVEs (CVE-2018-16509, CVE-2023-36664, CVE-2024-29510) abused PostScript operators, pipe devices, and uniprint format strings to execute OS commands.",
+    "explanation": "Even under -dSAFER, Ghostscript exposes a rich interpreter with device hooks and dictionary manipulation; subtle logic bugs or format-string flaws (CVE-2024-29510, fixed in 10.03.1) let crafted PS/PDF files restore unrestricted operators or invoke %pipe% shell commands.",
+    "anatomy": {
+      "memory": "PostScript operand, dictionary, and execution stacks + device state",
+      "logic": "Full stack-based PostScript VM operators and device parameter hooks",
+      "clock": "Automatic document rendering or thumbnail generation"
+    },
+    "useCases": "CVE-2018-16509 (Tavis Ormandy), CVE-2023-36664 (pipe device RCE), CVE-2024-29510 (Codean Labs uniprint format string RCE).",
+    "defenses": "Upgrade Ghostscript (>= 10.03.1), disable PS/EPS delegates in ImageMagick policy.xml, isolate rendering in containers (Dangerzone).",
+    "links": [
+      {
+        "label": "Codean Labs (CVE-2024-29510)",
+        "url": "https://codeanlabs.com/blog/research/cve-2024-29510-ghostscript-format-string-exploitation/",
+        "type": "paper"
+      }
+    ]
+  },
+  {
+    "id": "imagetragick",
+    "name": "ImageTragick (ImageMagick MVG/Delegate RCE)",
+    "category": "Images & Media",
+    "year": "2016",
+    "yearSort": 2016,
+    "power": "Parser Differential",
+    "origin": "Weaponized",
+    "weirdness": 4,
+    "hook": "CVE-2016-3714: uploading a disguised \"JPEG\" containing ImageMagick’s MVG vector markup injected raw shell commands via external delegates.",
+    "summary": "ImageMagick sniffed file headers regardless of extension and passed embedded URLs inside MVG/SVG files unsafely into shell delegate templates, turning web avatar uploads into instant RCE.",
+    "explanation": "Because ImageMagick automatically recognized dozens of obscure vector and document formats—including its own MVG language—an attacker could upload a .jpg containing push graphic-context commands that escaped quotes into curl/wget shell invocations.",
+    "anatomy": {
+      "memory": "MVG / SVG drawing command buffer & delegate string template",
+      "logic": "Magic-byte format sniffing + unsanitized shell command interpolation",
+      "clock": "Server-side thumbnailing / image conversion pipeline"
+    },
+    "useCases": "Widespread 2016 RCE across web apps, CMS platforms, and social media image processors (fixed in ImageMagick 6.9.3-10 / 7.0.1-1).",
+    "defenses": "Restrictive policy.xml disabling MVG/PS/HTTPS coders, strict allowlist re-encoding, sandboxed Wuffs/Rust image decoders.",
+    "links": [
+      {
+        "label": "ImageTragick Advisory",
+        "url": "https://imagetragick.com/",
+        "type": "paper"
+      }
+    ]
+  },
+  {
+    "id": "android-master-key",
+    "name": "Android Master Key (APK/ZIP Differential)",
+    "category": "Binaries & Hardware",
+    "year": "2013",
+    "yearSort": 2013,
+    "power": "Parser Differential",
+    "origin": "Weaponized",
+    "weirdness": 4,
+    "hook": "CVE-2013-8190: duplicate filenames inside one ZIP archive tricked Android’s Java verifier into approving one classes.dex while C++ ran another.",
+    "summary": "Discovered by Bluebox Security, Android’s APK signature verifier (Java) and native package installer (C++ libzipfile) resolved duplicate ZIP entries from opposite ends of the archive, allowing unsigned malware injection into legitimately signed apps.",
+    "explanation": "ZIP archives lack a canonical uniqueness rule enforced identically across parsers. Placing two classes.dex entries in the same APK caused the cryptographic verifier to hash the original signed entry while Dalvik loaded the attacker’s modified copy.",
+    "anatomy": {
+      "memory": "ZIP Local File Headers & Central Directory with duplicate entry names",
+      "logic": "Divergent duplicate-key resolution between Java ZipFile and C++ libzipfile",
+      "clock": "APK installation & runtime DEX loading"
+    },
+    "useCases": "CVE-2013-4787 / CVE-2013-8190 affecting ~99% of Android devices in 2013 (fixed by rejecting duplicate ZIP entries and APK Signature Scheme v2+).",
+    "defenses": "Whole-file signing (APK Signature Scheme v2/v3), canonical single-parser ZIP validation rejecting duplicate names.",
+    "links": []
+  },
+  {
+    "id": "http-smuggling",
+    "name": "HTTP Request Smuggling (CL.TE / TE.CL Desync)",
+    "category": "Protocols & Compilers",
+    "year": "2005–Present",
+    "yearSort": 2005,
+    "power": "Parser Differential",
+    "origin": "Weaponized",
+    "weirdness": 4,
+    "hook": "When a front-end proxy and back-end server disagree on Content-Length vs. Transfer-Encoding, one HTTP request splits into two.",
+    "summary": "First documented in 2005 and revitalized by James Kettle (2019–2024 across HTTP/1.1 and HTTP/2 downgrading), HTTP Request Smuggling exploits ambiguous framing across chained parsers to poison caches and hijack other users’ requests.",
+    "explanation": "Front-end CDNs/load balancers multiplex multiple client requests over a shared persistent TCP connection to back-ends. A framing mismatch leaves attacker-controlled bytes queued at the start of the next victim’s HTTP request.",
+    "anatomy": {
+      "memory": "Shared back-end keep-alive TCP stream buffer",
+      "logic": "Conflicting Content-Length / Transfer-Encoding / HTTP/2-to-1.1 framing parsers",
+      "clock": "Sequential pipelined HTTP requests over reused connections"
+    },
+    "useCases": "Cache poisoning, WAF/auth bypasses, and credential theft across major CDNs and web servers.",
+    "defenses": "End-to-end HTTP/2 without downgrading, strict RFC 9112 rejection of ambiguous headers, closing connections on framing anomalies.",
+    "links": [
+      {
+        "label": "PortSwigger HTTP Desync Research",
+        "url": "https://portswigger.net/research/http-desync-attacks-request-smuggling-reborn",
+        "type": "paper"
+      }
+    ]
+  },
+  {
+    "id": "ysoserial",
+    "name": "Java Deserialization Gadget Chains (ysoserial)",
+    "category": "Protocols & Compilers",
+    "year": "2015",
+    "yearSort": 2015,
+    "power": "Turing-Complete",
+    "origin": "Weaponized",
+    "weirdness": 5,
+    "hook": "Property-Oriented Programming inside Java ObjectInputStream: chaining harmless classpath libraries into instant RCE on deserialization.",
+    "summary": "Chris Frohoff’s ysoserial operationalized Java deserialization exploitation by wiring magic methods (readObject, hashCode, invoke) across ubiquitous libraries like Apache Commons Collections and Spring into executable gadget graphs.",
+    "explanation": "Java’s native serialization reconstructs arbitrary object graphs and invokes lifecycle hooks during readObject(). Attackers compose pre-existing classes on the classpath as weird instructions that invoke Runtime.exec() before the application even casts the result.",
+    "anatomy": {
+      "memory": "Serialized Java object graph + JVM heap & classpath classes",
+      "logic": "Property-Oriented Programming (POP) gadget chains across reflection/proxy classes",
+      "clock": "Triggered automatically inside ObjectInputStream.readObject()"
+    },
+    "useCases": "Major enterprise RCEs in WebLogic, JBoss, Jenkins, WebSphere, and Apache Commons Collections.",
+    "defenses": "Avoid Java native serialization for untrusted data (use JSON/Protobuf), JEP 290 ObjectInputFilter allowlists, remove dangerous gadgets.",
+    "links": [
+      {
+        "label": "frohoff/ysoserial",
+        "url": "https://github.com/frohoff/ysoserial",
+        "type": "repo"
+      }
+    ]
+  },
+  {
+    "id": "log4shell",
+    "name": "Log4Shell (${jndi:...} Lookup Engine)",
+    "category": "Protocols & Compilers",
+    "year": "2021",
+    "yearSort": 2021,
+    "power": "Turing-Complete",
+    "origin": "Weaponized",
+    "weirdness": 5,
+    "hook": "CVE-2021-44228: a passive logging library recursively evaluated ${jndi:ldap://...} expressions inside untrusted text—turning any log line into RCE.",
+    "summary": "Apache Log4j 2 supported nested string-interpolation lookups including JNDI/LDAP/RMI queries. Logging any attacker-controlled header or username triggered remote class loading and arbitrary code execution across millions of Java servers.",
+    "explanation": "What looked like inert diagnostic text was actually parsed by a recursive macro-expansion engine with network-fetching side effects—a textbook LangSec violation of mixing untrusted data with an active evaluation language.",
+    "anatomy": {
+      "memory": "Log message string + recursive StrSubstitutor lookup stack",
+      "logic": "Nested ${...} expression evaluation invoking JNDI/LDAP/RMI lookups",
+      "clock": "Every call to logger.info() / logger.error() on untrusted input"
+    },
+    "useCases": "CVE-2021-44228 & CVE-2021-45046 (fixed in Log4j 2.17.0+ by disabling message lookups and restricting JNDI).",
+    "defenses": "Disable message lookup substitution, upgrade Log4j (>= 2.17.1), enforce strict egress firewalling, keep logging strictly inert.",
+    "links": [
+      {
+        "label": "Apache Log4j Security Advisory",
+        "url": "https://logging.apache.org/log4j/2.x/security.html",
+        "type": "paper"
+      }
+    ]
+  },
+  {
+    "id": "asn1-x509",
+    "name": "ASN.1 / X.509 BER & DER Parser Ambiguities",
+    "category": "Protocols & Compilers",
+    "year": "1990s–Present",
+    "yearSort": 1995,
+    "power": "Parser Differential",
+    "origin": "Weaponized",
+    "weirdness": 4,
+    "hook": "Nested Tag-Length-Value encoding quirks in TLS certificates that caused decades of signature bypasses, Bleichenbacher forgeries, and RCEs.",
+    "summary": "ASN.1 (especially BER vs. DER) encodes X.509 certificates, TLS handshakes, and Kerberos tickets with overlapping indefinite lengths, non-minimal integers, and trailing garbage—making it a classic LangSec cautionary tale.",
+    "explanation": "When Certificate Authorities and TLS clients parse ambiguous ASN.1 encodings differently (such as NUL bytes in Common Name or malformed RSA PKCS#1 v1.5 padding), attackers forge valid certificates or trigger memory corruption in C decoders.",
+    "anatomy": {
+      "memory": "Recursive Tag-Length-Value (TLV) binary certificate tree",
+      "logic": "Divergent BER/DER length, string-termination, and OID decoding rules",
+      "clock": "TLS handshake & X.509 chain verification"
+    },
+    "useCases": "Null-prefix X.509 attacks (Moxie Marlinspike 2009), CVE-2004-0079/MS04-007 Windows ASN.1 RCE, Dan Kaminsky & LangSec X.509 research.",
+    "defenses": "Strict canonical DER-only parsers (Rust x509-parser, BoringSSL CBS/CBB), reject non-canonical encodings before verification.",
+    "links": []
+  },
+  {
+    "id": "ghost-in-the-machine",
+    "name": "The Ghost is the Machine (Transient Execution WMs)",
+    "category": "Binaries & Hardware",
+    "year": "2023",
+    "yearSort": 2023,
+    "power": "Turing-Complete",
+    "origin": "Intentional PoC",
+    "weirdness": 5,
+    "hook": "WOOT ’23 Best Student Paper: building weird logic gates and microarchitectural circuits purely out of speculative execution and branch predictors.",
+    "summary": "Ping-Lun Wang, Fraser Brown, and Riad S. Wahby demonstrated how speculative execution side effects (exceptions, BTB, cache lines) form composable \"weird gates\" that execute computation without committing architectural instructions.",
+    "explanation": "Direct precursor to Flexo (2024), this work systematized transient execution beyond data exfiltration (Spectre/Meltdown), showing how microarchitectural states can be wired into arbitrary boolean circuits.",
+    "anatomy": {
+      "memory": "L1/L2 cache line presence & branch predictor table states",
+      "logic": "Speculative weird gates driven by mispredicted transient windows",
+      "clock": "Repeated branch mispredictions and Flush+Reload measurements"
+    },
+    "useCases": "WOOT ’23 Best Student Paper (co-located with IEEE S&P 2023); laid the theoretical groundwork for compiler-generated µWMs.",
+    "defenses": "Hardware speculation barriers (LFENCE), retpolines/eIBRS, cache partitioning, microarchitectural isolation.",
+    "links": [
+      {
+        "label": "WOOT ’23 Paper",
+        "url": "https://wootconference.org/papers/woot23-paper19.pdf",
+        "type": "paper"
+      }
+    ]
+  },
+  {
+    "id": "nginx-dynamic-wm",
+    "name": "Dynamic Weird Machine Programming (NGINX HTTP/2)",
+    "category": "Protocols & Compilers",
+    "year": "2026",
+    "yearSort": 2026,
+    "power": "Turing-Complete",
+    "origin": "Weaponized",
+    "weirdness": 5,
+    "hook": "CVE-2026-123007 (fixed in NGINX 1.30.7/1.31.9): frontier AI agents reading live heap leaks to steer an HTTP/2 weird machine in real time.",
+    "summary": "Published in December 2026, researchers demonstrated an AI agent dynamically programming the heap weird machine exposed by an NGINX HTTP/2 flow-control integer underflow / heap overflow under noisy production traffic where static exploits stalled.",
+    "explanation": "Instead of relying on a brittle pre-scripted heap layout, the agent inspected disclosed live memory mid-attack, reasoned over NGINX source structures, and adapted its object-grooming primitives on the fly to reach reliable RCE.",
+    "anatomy": {
+      "memory": "Live NGINX worker heap + HTTP/2 stream & flow-control structures",
+      "logic": "Integer underflow / heap corruption primitives steered dynamically via live memory leaks",
+      "clock": "Interactive request/response feedback loop driven by a reasoning agent"
+    },
+    "useCases": "CVE-2026-123007 in ngx_http_v2_module (fixed in NGINX 1.30.7 and 1.31.9); milestone showing environmental noise no longer stops weird-machine exploitation.",
+    "defenses": "Immediate patching (NGINX >= 1.30.7 / 1.31.9), memory-safe HTTP servers, worker isolation, hardened allocators.",
+    "links": []
+  },
+  {
+    "id": "cpp-templates",
+    "name": "C++ Template Metaprogramming",
+    "category": "Protocols & Compilers",
+    "year": "1994",
+    "yearSort": 1994,
+    "power": "Turing-Complete",
+    "origin": "Accidental",
+    "weirdness": 4,
+    "hook": "Erwin Unruh’s 1994 surprise: C++ generics accidentally turned the compiler itself into a pure functional Turing-complete computer.",
+    "summary": "Designed simply for type-safe containers like vector<T>, recursive template instantiation and partial specialization proved capable of computing prime numbers inside compiler error messages—31 years before Doom in TypeScript types.",
+    "explanation": "Template arguments act as immutable data, pattern-matched specializations serve as conditional branches, and recursive instantiation provides unbounded iteration evaluated strictly at compile time.",
+    "anatomy": {
+      "memory": "Compiler AST & memoized template-instantiation type table",
+      "logic": "Partial template specialization & recursive type substitution",
+      "clock": "Compiler template instantiation depth passes"
+    },
+    "useCases": "Unruh’s 1994 compile-time prime generator; formal Turing-completeness proof by Todd Veldhuizen (2003); compile-time raytracers.",
+    "defenses": "Compiler recursion-depth limits (-ftemplate-depth) and memory/time budgets.",
+    "links": []
+  },
+  {
+    "id": "java-generics",
+    "name": "Java Generics Subtype Machine",
+    "category": "Protocols & Compilers",
+    "year": "2016",
+    "yearSort": 2016,
+    "power": "Turing-Complete",
+    "origin": "Accidental",
+    "weirdness": 4,
+    "hook": "Formally proven Turing-complete by Radu Grigore: javac’s subtype checker can simulate any Turing machine before generating a single bytecode.",
+    "summary": "By encoding a Turing machine’s tape and transition rules into recursive wildcard bounds (? super / ? extends), Radu Grigore proved in 2016 (POPL 2017) that deciding Java subtyping is undecidable.",
+    "explanation": "Contra-variant wildcards combined with recursive inheritance graphs force javac’s subtype solver to expand arbitrarily deep type trees, simulating an arbitrary Turing machine purely during type checking.",
+    "anatomy": {
+      "memory": "Recursive generic type parameters & nested wildcard bounds",
+      "logic": "javac subtype-checking & wildcard capture reduction rules",
+      "clock": "Recursive subtype queries inside the Java compiler"
+    },
+    "useCases": "POPL 2017 \"Java Generics are Turing Complete\"; compiler hangs via tiny malicious .java files.",
+    "defenses": "Compiler stack/step limits and restricted wildcard expansion in language specs.",
+    "links": [
+      {
+        "label": "arXiv Paper (1605.05274)",
+        "url": "https://arxiv.org/abs/1605.05274",
+        "type": "paper"
+      }
+    ]
+  },
+  {
+    "id": "bgp",
+    "name": "BGP Internet Routing Logic Circuits",
+    "category": "Protocols & Compilers",
+    "year": "2013",
+    "yearSort": 2013,
+    "power": "Turing-Complete",
+    "origin": "Accidental",
+    "weirdness": 5,
+    "hook": "IEEE ICNP 2013 Best Paper: internet routers exchanging BGP policy routes can be wired into arbitrary boolean logic gates and Turing machines.",
+    "summary": "Chiesa, Cittadini, Di Battista, Vanbever & Vissicchio proved that standard Border Gateway Protocol (BGP) path-preference and filtering policies across autonomous systems can simulate universal logic circuits.",
+    "explanation": "Route announcements represent boolean signals while local-preference and export-filter rules act as NAND/NOR gates, proving global BGP convergence and policy verification are formally undecidable in the general case.",
+    "anatomy": {
+      "memory": "Router RIBs (Routing Information Bases) & AS-PATH attributes",
+      "logic": "BGP import/export filters & local-preference route selection",
+      "clock": "Asynchronous BGP UPDATE message propagation across routers"
+    },
+    "useCases": "IEEE ICNP 2013 \"Using Routers to Build Logic Circuits: How Powerful is BGP?\"; explains persistent BGP route oscillations.",
+    "defenses": "RPKI route origin validation, Gao-Rexford valley-free policy guidelines, formal routing verifiers (Batfish).",
+    "links": [
+      {
+        "label": "IEEE ICNP 2013 Paper",
+        "url": "https://doi.org/10.1109/ICNP.2013.6733584",
+        "type": "paper"
+      }
+    ]
+  },
+  {
+    "id": "sendmail",
+    "name": "Sendmail (sendmail.cf) Address-Rewriting Engine",
+    "category": "Protocols & Compilers",
+    "year": "1983 / 2000",
+    "yearSort": 1983,
+    "power": "Turing-Complete",
+    "origin": "Accidental",
+    "weirdness": 4,
+    "hook": "A notoriously cryptic mail-routing config file whose recursive address-rewriting ruleset forms a full Turing machine.",
+    "summary": "Sendmail’s configuration language (sendmail.cf) rewrites email addresses through pattern-matching rulesets that can recursively invoke themselves, accidentally creating a Markov-algorithm Turing machine inside an MTA config.",
+    "explanation": "Rules match tokens in an email address buffer, substitute replacements, and loop until no rule applies—allowing arbitrary computation (including Turing machine simulators) hidden inside mail routing rules.",
+    "anatomy": {
+      "memory": "Tokenized email address workspace & macro variables",
+      "logic": "Recursive pattern-matching LHS -> RHS rewriting rulesets",
+      "clock": "Iterative ruleset re-evaluation per incoming message"
+    },
+    "useCases": "Famous Turing-machine-in-sendmail.cf proofs; cautionary symbol of over-complex mail server configs.",
+    "defenses": "Recursion caps, migrating to modern declarative MTAs (Postfix, OpenSMTPD).",
+    "links": []
+  },
+  {
+    "id": "mod-rewrite",
+    "name": "Apache mod_rewrite URL-Rewriting Machine",
+    "category": "Protocols & Compilers",
+    "year": "1996",
+    "yearSort": 1996,
+    "power": "Turing-Complete",
+    "origin": "Accidental",
+    "weirdness": 4,
+    "hook": "URL path rewriting via regex RewriteRule + RewriteCond loops turns Apache’s .htaccess file into a string-rewriting Turing machine.",
+    "summary": "Intended to turn messy query strings into clean URLs, Apache’s mod_rewrite supports conditional regex captures, environment variables, and internal loop flags ([N]), forming a universal string-rewriting system.",
+    "explanation": "Passing the modified URL back through the ruleset with the [N] (next) flag allows arbitrary state transitions encoded in the URL string itself until an acceptance rule stops rewriting.",
+    "anatomy": {
+      "memory": "Current URL path, query string, and backreference variables",
+      "logic": "Regex RewriteCond guards & RewriteRule string substitutions",
+      "clock": "Internal rewrite passes via [N] loop flag (bounded by LimitInternalRecursion)"
+    },
+    "useCases": "Esoteric calculators and FizzBuzz in .htaccess; real-world auth bypasses when regex rules subtly misroute paths.",
+    "defenses": "Strict LimitInternalRecursion caps, avoid complex .htaccess logic in favor of explicit application routing.",
+    "links": []
+  },
+  {
+    "id": "sql-cte",
+    "name": "SQL Recursive CTEs (SQL:1999)",
+    "category": "Protocols & Compilers",
+    "year": "1999",
+    "yearSort": 1999,
+    "power": "Turing-Complete",
+    "origin": "Accidental",
+    "weirdness": 4,
+    "hook": "Adding WITH RECURSIVE Common Table Expressions turned a declarative database query language into a Mandelbrot-rendering Turing machine.",
+    "summary": "Pure relational algebra intentionally lacks unbounded loops so queries always terminate. Once SQL:1999 added Recursive CTEs and window functions, single SELECT queries gained full Turing completeness.",
+    "explanation": "A recursive CTE feeds each iteration’s result rows back into its own working table until an empty set is produced—letting a single read-only SQL query solve Sudoku, simulate Rule 110, or raytrace fractals.",
+    "anatomy": {
+      "memory": "Working table rows & tuple columns inside the query engine",
+      "logic": "SQL expressions, CASE branches, JOINs, and window functions",
+      "clock": "WITH RECURSIVE iterative fixed-point evaluation"
+    },
+    "useCases": "Single-query Mandelbrot renderers, Sudoku solvers, and Brainfuck interpreters in PostgreSQL/SQLite; DoS via runaway queries.",
+    "defenses": "Query statement timeouts, max recursion depth limits (MAXRECURSION), read-only resource quotas.",
+    "links": []
+  },
+  {
+    "id": "sed",
+    "name": "sed Stream Editor (Hold Space & Branching)",
+    "category": "Protocols & Compilers",
+    "year": "1974",
+    "yearSort": 1974,
+    "power": "Turing-Complete",
+    "origin": "Accidental",
+    "weirdness": 4,
+    "hook": "Designed as a simple Unix find-and-replace stream filter—capable of running Sokoban, Arkanoid, and Brainfuck interpreters via labels and jumps.",
+    "summary": "With just a pattern space, a single auxiliary hold space, regex substitutions (s///), and conditional/unconditional branches (t, b), the 1974 Unix sed utility is a fully universal Turing machine.",
+    "explanation": "Encoding tape state as characters in the pattern buffer and jumping to labels on successful regex matches lets pure sed scripts run interactive terminal games and compilers without a single arithmetic operator.",
+    "anatomy": {
+      "memory": "Pattern space + single auxiliary hold space string buffers",
+      "logic": "Regex substitutions (s///) and conditional branch-on-match (t)",
+      "clock": "Unconditional/conditional label jump loops (:label ... b label)"
+    },
+    "useCases": "sed Sokoban, sed Arkanoid, sed Brainfuck & Turing machine interpreters (dc.sed, sedsokoban).",
+    "defenses": "Never pass untrusted scripts to sed; use --sandbox mode in GNU sed to disable e/r/w filesystem commands.",
+    "links": [
+      {
+        "label": "sed-scripts / sed Arkanoid",
+        "url": "https://github.com/uuner/sedtris",
+        "type": "repo"
+      }
+    ]
+  },
+  {
+    "id": "tex-latex",
+    "name": "TeX / LaTeX Macro Expansion Engine",
+    "category": "Documents & Fonts",
+    "year": "1978",
+    "yearSort": 1978,
+    "power": "Turing-Complete",
+    "origin": "Intentional PoC",
+    "weirdness": 4,
+    "hook": "Academic paper typesetting source files that execute a Turing-complete macro expander—capable of Mars rovers, BASIC interpreters, and RCE via \\write18.",
+    "summary": "Donald Knuth’s TeX engine expands recursive macros with conditionals (\\ifnum, \\ifx) and integer registers during document compilation, enabling arbitrary computation and real-world server-side RCE on online LaTeX compilers.",
+    "explanation": "Because LaTeX documents are programs rather than passive markup, compiling untrusted .tex files can exhaust memory/CPU, read arbitrary files (\\input{/etc/passwd}), or execute shell commands if \\write18 / shell-escape is enabled.",
+    "anatomy": {
+      "memory": "TeX token lists, macro control sequences, and count/dimen registers",
+      "logic": "Recursive \\def / \\expandafter macro expansion & \\if conditionals",
+      "clock": "Mouth/stomach token-expansion loop during document compilation"
+    },
+    "useCases": "BASIC interpreter & Mars lander in pure TeX; RCE CVEs in web-based LaTeX/PDF generators (Overleaf/Pandoc pipelines).",
+    "defenses": "Disable --shell-escape, set openin_any=p in texmf.cnf, compile untrusted .tex files inside ephemeral containers.",
+    "links": []
+  },
+  {
+    "id": "smw-ace",
+    "name": "Super Mario World Arbitrary Code Execution (SNES)",
+    "category": "Games & Esoterica",
+    "year": "2014",
+    "yearSort": 2014,
+    "power": "Turing-Complete",
+    "origin": "Accidental",
+    "weirdness": 5,
+    "hook": "Holding Koopa shells and jumping on specific pixels overwrites SNES RAM with hand-assembled 65816 machine code—coding Flappy Bird live inside Mario.",
+    "summary": "Using precise sprite-slot and item-swap memory corruption glitches on an unmodified Super Nintendo cartridge, players program a bootstrap loader via controller inputs and inject entire custom games like Flappy Bird or Pong live.",
+    "explanation": "Sprite X/Y coordinates and memory addresses map directly to bytes in SNES Work RAM; triggering an invalid jump pointer redirects the 65816 CPU straight into Mario’s sprite tables as executable code.",
+    "anatomy": {
+      "memory": "SNES Work RAM sprite tables, controller buffers, and item slots",
+      "logic": "Item-swap pointer corruption redirecting execution to crafted RAM bytes",
+      "clock": "60 FPS SNES game loop & live controller input framing"
+    },
+    "useCases": "SethBling’s human-executed Flappy Bird inside SMW; AGDQ TASBot live coding Pong & Snake on a stock SNES.",
+    "defenses": "Classic demonstration of why bounds checking and W^X matter—even on 16-bit consoles.",
+    "links": []
+  },
+  {
+    "id": "pokemon-ace",
+    "name": "Pokémon Red / Blue Inventory ACE (Game Boy)",
+    "category": "Games & Esoterica",
+    "year": "2013",
+    "yearSort": 2013,
+    "power": "Turing-Complete",
+    "origin": "Accidental",
+    "weirdness": 5,
+    "hook": "Arranging Poké Balls and Potions in exact quantities turns your backpack into Game Boy Z80 opcodes—running MIDI players and sub-2-minute credits warps.",
+    "summary": "Memory corruption glitches (like item underflow and glitch item 8F) jump the Game Boy’s CPU directly into the player’s item bag, where each item ID and quantity byte executes as a raw machine instruction.",
+    "explanation": "Every item ID (e.g., 0x21 = LD HL, nn) and item count (1–99) corresponds to an opcode or operand byte in the Game Boy’s SM83 CPU, making inventory management literal assembly programming.",
+    "anatomy": {
+      "memory": "Player bag item IDs, quantities, and Pokémon nicknames in WRAM",
+      "logic": "Glitch item 8F / ws m jumping PC into bag memory as SM83 opcodes",
+      "clock": "Game Boy CPU execution triggered by opening/using a glitch item"
+    },
+    "useCases": "Sub-2-minute ACE speedruns, playing custom MIDI music and animations on an unmodified Game Boy cartridge.",
+    "defenses": "Bounds-checked array lengths and strict separation of game data from executable ROM.",
+    "links": []
+  },
+  {
+    "id": "game-of-life",
+    "name": "Conway’s Game of Life (OTCA Metapixel & CPUs)",
+    "category": "Games & Esoterica",
+    "year": "1970 / 2006",
+    "yearSort": 1970,
+    "power": "Turing-Complete",
+    "origin": "Accidental",
+    "weirdness": 5,
+    "hook": "Four birth/survival rules on a 2D binary grid—hosting universal Turing machines, playable Tetris, and Conway’s Game of Life simulating itself.",
+    "summary": "Invented by John Horton Conway in 1970, Game of Life is the canonical emergent weird machine: colliding glider streams form logic gates, memory registers, full 8-bit CPUs, and Brice Due’s 2006 OTCA metapixel running Life inside Life.",
+    "explanation": "Even with zero instructions in the rulebook, self-propagating glider patterns carry signals across an unbounded grid while reflectors and eaters synthesize NOT/AND/OR gates and clocked registers.",
+    "anatomy": {
+      "memory": "Infinite 2D binary cell grid + glider-loop memory registers",
+      "logic": "4-rule 8-neighbor B3/S23 transitions forming glider logic gates",
+      "clock": "Synchronous generation ticks across the entire grid"
+    },
+    "useCases": "OTCA Metapixel (Life-in-Life, 2006), Paul Rendell’s Turing machine (2000), playable Tetris built entirely in Game of Life (2017).",
+    "defenses": "Demonstrates how minimal local state-transition rules rapidly cross the threshold into universal computation.",
+    "links": [
+      {
+        "label": "LifeWiki: OTCA Metapixel",
+        "url": "https://conwaylife.com/wiki/OTCA_metapixel",
+        "type": "paper"
+      }
+    ]
+  },
+  {
+    "id": "minecraft-redstone",
+    "name": "Minecraft Redstone Computers",
+    "category": "Games & Esoterica",
+    "year": "2010–Present",
+    "yearSort": 2010,
+    "power": "Turing-Complete",
+    "origin": "Accidental",
+    "weirdness": 4,
+    "hook": "Block-world wiring meant for opening wooden doors—scaled by players into 8-bit/16-bit RISC CPUs running Tetris, Snake, and Minecraft inside Minecraft.",
+    "summary": "Using only Redstone dust, torches (inverters), repeaters, pistons, and comparators (zero command blocks), players wire full ALUs, RAM banks, GPUs, and pipelined CPUs inside the voxel world.",
+    "explanation": "Redstone torches act as NOR/NOT gates and repeaters enforce signal delay and latching, mirroring real digital logic design at a 10 Hz game-tick clock.",
+    "anatomy": {
+      "memory": "Redstone repeater/comparator latches & piston tape storage",
+      "logic": "Torch-based NOR/AND/XOR gates & comparator analog subtractors",
+      "clock": "10 Hz Redstone tick clock (20 Hz game ticks)"
+    },
+    "useCases": "CHUNGUS 2 (1 Hz 8-bit CPU playing Tetris & Minecraft-in-Minecraft), RISC-V emulators in pure Redstone.",
+    "defenses": "Chunk-loading boundaries and tick-rate limits naturally bound execution speed.",
+    "links": []
+  },
+  {
+    "id": "baba-is-you",
+    "name": "Baba Is You (Rule-Rewriting Logic Engine)",
+    "category": "Games & Esoterica",
+    "year": "2019",
+    "yearSort": 2019,
+    "power": "Turing-Complete",
+    "origin": "Accidental",
+    "weirdness": 5,
+    "hook": "A puzzle game where pushing text blocks like \"WALL IS STOP\" literally mutates the game’s physics—proven Turing-complete via self-modifying rules.",
+    "summary": "Created by Arvi Teikari (Hempuli), Baba Is You encodes game laws as movable nouns and operators on the board; players constructed Rule 110, Conway’s Game of Life, and universal computers purely by pushing blocks.",
+    "explanation": "Because active text sentences dynamically rewrite object properties every turn, levels act as a visual, self-modifying term-rewriting system capable of simulating arbitrary boolean circuits and memory tapes.",
+    "anatomy": {
+      "memory": "2D tile grid of objects and movable rule-sentence blocks",
+      "logic": "Dynamic rule parsing (X IS Y, X ON Y IS Z) evaluated every turn",
+      "clock": "Turn-by-turn player wait/move ticks"
+    },
+    "useCases": "Formal Turing-completeness proof (2019); playable Game of Life and 4-bit adders built inside Baba Is You levels.",
+    "defenses": "Hard engine caps on object count and rule complexity prevent infinite-expansion crashes.",
+    "links": []
+  },
+  {
+    "id": "factorio",
+    "name": "Factorio Combinator & Belt Computers",
+    "category": "Games & Esoterica",
+    "year": "2016–Present",
+    "yearSort": 2016,
+    "power": "Turing-Complete",
+    "origin": "Intentional PoC",
+    "weirdness": 4,
+    "hook": "Factory logistics networks (combinators, wires, or even pure conveyor belts) turned into 60 FPS CPUs playing Doom, Bad Apple, and Raytracers.",
+    "summary": "While Factorio’s arithmetic and decider combinators make building 32-bit CPUs straightforward, players also proved pure belt-and-splitter mechanics alone (zero combinators) are Turing-complete.",
+    "explanation": "Signals propagate across red/green circuit networks at 60 ticks per second, letting factories function as massive SIMD computers with lamp-grid displays.",
+    "anatomy": {
+      "memory": "Combinator feedback loops, chest item counts, or belt loops",
+      "logic": "Arithmetic/decider combinators or pure splitter-priority belt gates",
+      "clock": "60 UPS (updates per second) deterministic simulation loop"
+    },
+    "useCases": "Working RISC-V CPUs, raytracers, and video players built entirely inside Factorio factories.",
+    "defenses": "Deterministic lockstep simulation keeps execution sandboxed inside the game state.",
+    "links": []
+  },
+  {
+    "id": "svg-filters",
+    "name": "SVG Filter Circuits (<feColorMatrix> / Rule 110)",
+    "category": "Images & Media",
+    "year": "2024",
+    "yearSort": 2024,
+    "power": "Bounded / Unrolled",
+    "origin": "Accidental",
+    "weirdness": 4,
+    "hook": "Declarative SVG image filters (<feConvolveMatrix>, <feComponentTransfer>) chained into pixel-level cellular automata like Rule 110 with zero JavaScript.",
+    "summary": "SVG’s filter pipeline allows arbitrary convolution kernels, color-channel matrix math, and lookup-table remapping over intermediate raster buffers—enabling finite logic circuits and Rule 110 evaluation inside a static .svg image.",
+    "explanation": "Each filter primitive reads the prior raster buffer, computes neighbor weighted sums via <feConvolveMatrix>, and applies non-linear boolean thresholds via <feComponentTransfer>, unrolling cellular automata steps purely in the browser’s SVG compositor.",
+    "anatomy": {
+      "memory": "Intermediate RGBA filter result buffers (result=\"...\")",
+      "logic": "<feConvolveMatrix>, <feColorMatrix>, and <feComponentTransfer> table gates",
+      "clock": "Sequential SVG filter primitive graph (unrolled per step)"
+    },
+    "useCases": "Zero-JS SVG Rule 110 & Game of Life demonstrations; historical SVG filter timing side-channels stealing cross-origin pixels.",
+    "defenses": "Browser filter-timing mitigations, strict CSP, sanitizing/rasterizing untrusted SVGs (DOMPurify / PNG conversion).",
+    "links": []
+  },
+  {
+    "id": "qoi",
+    "name": "QOI (Quite OK Image Format)",
+    "category": "Anti-Weird Formats",
+    "year": "2021",
+    "yearSort": 2021,
+    "power": "Zero Weirdness",
+    "origin": "Defensive",
+    "weirdness": 1,
+    "hook": "Lossless RGB/RGBA compression in a 1-page specification (~300 lines of C): zero chunks, zero metadata pointers, and O(1) streaming state.",
+    "summary": "Created by Dominic Szablewski (Phoboslab), QOI achieves PNG-class lossless compression with a 14-byte header, a fixed 64-pixel rolling color array, and 4 simple pixel-op tags—eliminating the parser complexity that fuels image weird machines.",
+    "explanation": "By refusing arbitrary metadata chunks, Huffman trees, pointer graphs, and inter-frame references, QOI decodes 20–50x faster than libpng while shrinking the attack surface to a tiny, easily audited loop.",
+    "anatomy": {
+      "memory": "Fixed 64-entry RGBA running-index array + previous pixel",
+      "logic": "4 deterministic single-pass pixel tags (RUN, INDEX, DIFF, LUMA)",
+      "clock": "Strict left-to-right streaming pass terminating at 8-byte EOF marker"
+    },
+    "useCases": "Game engines, embedded displays, and LangSec reference example of fast lossless image coding without format bloat.",
+    "defenses": "Eliminates chunk/pointer parser differentials by design; pairs cleanly with Rust or Wuffs bounds checks.",
+    "links": [
+      {
+        "label": "qoiformat.org",
+        "url": "https://qoiformat.org/",
+        "type": "demo"
+      },
+      {
+        "label": "phoboslab/qoi",
+        "url": "https://github.com/phoboslab/qoi",
+        "type": "repo"
+      }
+    ]
   }
 ]
