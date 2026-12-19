@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Weird Machines Atlas — Field Guide, printf (%n) Guide &amp; Interactive Repository</title>
+  <link rel="stylesheet" href="./styles/main.css" />
+</head>
+<body>
+
+  <!-- =========================================================================
+       STICKY TOP NAVIGATION BAR
+       ========================================================================= -->
+  <nav class="navbar">
+    <div class="nav-inner">
+      <a href="#top" class="brand">
+        <span class="brand-icon">⚡</span>
+        <span>Weird Machines Atlas</span>
+      </a>
+      <div class="nav-links">
+        <a href="#top">Mental Model</a>
+        <a href="#printf-guide">printf (%n) Guide</a>
+        <a href="#labs">Interactive Labs (4)</a>
+        <a href="#catalog">Catalog (<span id="navCatCount">30</span>)</a>
+        <a href="#timeline">Timeline</a>
+        <a href="#defenses">Defenses</a>
+      </div>
+      <div class="nav-actions">
+        <button id="btnTheme" class="btn btn-sm" title="Toggle Light/Dark Theme">🌙 Dark</button>
+        <a href="#printf-guide" class="btn btn-indigo btn-sm">%n Guide</a>
+      </div>
+    </div>
+  </nav>
+
+  <main>
+    <!-- =========================================================================
+         SECTION 1: HERO & MENTAL MODEL
+         ========================================================================= -->
+    <section id="top" class="hero">
+      <div class="container">
+        <div class="hero-grid">
+          <div>
+            <div class="section-kicker">Field Guide to Accidental Computers</div>
+            <h1>The <span>Weird Machines</span> Atlas</h1>
+            <p class="hero-lead">
+              An interactive repository of unexpected computers emerging from file formats, libc functions, fonts, CSS stylesheets, and CPU hardware. Featuring a complete deep-dive and live simulator for the <strong><code>printf</code> (<code>%n</code>) Weird Machine</strong>.
+            </p>
+            <div style="display:flex; flex-wrap:wrap; gap:10px;">
+              <a href="#printf-guide" class="btn btn-indigo">Read printf (%n) Guide →</a>
+              <a href="#labs" class="btn btn-primary">Open Interactive Labs</a>
+              <a href="#catalog" class="btn">Browse 30 Specimens</a>
+            </div>
+
+            <div class="stats-strip">
+              <div class="stat-box"><div class="stat-val" id="statCount">30</div><div class="stat-lbl">Specimens</div></div>
+              <div class="stat-box"><div class="stat-val">6</div><div class="stat-lbl">Categories</div></div>
+              <div class="stat-box"><div class="stat-val">4</div><div class="stat-lbl">Playable Labs</div></div>
+              <div class="stat-box"><div class="stat-val">1989–2026</div><div class="stat-lbl">Timeline Span</div></div>
+            </div>
+          </div>
+
+          <!-- 3-Step Visual Explainer -->
+          <div class="card model-card">
+            <div class="section-kicker" style="margin-bottom:2px;">Mental Model</div>
+            <h3 style="font-size:1.05rem; font-weight:800;">How a Weird Machine is Born</h3>
+            <div class="step-tabs" id="mentalTabs">
+              <button class="step-btn active" data-step="0"><span class="step-num">STEP 01</span>Mutable State</button>
+              <button class="step-btn" data-step="1"><span class="step-num">STEP 02</span>Logic Primitives</button>
+              <button class="step-btn" data-step="2"><span class="step-num">STEP 03</span>Clock / Loop</button>
+            </div>
+            <div class="step-detail" id="mentalDetail"></div>
+          </div>
+        </div>
+
+        <!-- Interactive Chomsky / Risk Spectrum -->
+        <div class="card spectrum-wrap">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div>
+              <div class="section-kicker" style="margin-bottom:0;">Chomsky &amp; Complexity Spectrum</div>
+              <strong style="font-size:0.96rem;">Click any tier to inspect its risk profile and filter the catalog</strong>
+            </div>
+            <span class="pill" style="background:var(--bg-subtle); border-color:var(--border-strong); color:var(--ink-muted);">Safe Stream → Turing-Complete</span>
+          </div>
+          <div class="spectrum-bar" id="spectrumBar"></div>
+          <div class="spec-readout" id="spectrumReadout"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================================
+         SECTION 2: COMPREHENSIVE DEEP-DIVE GUIDE — THE printf (%n) WEIRD MACHINE
+         ========================================================================= -->
+    <section id="printf-guide">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="section-kicker">Featured Deep-Dive Chapter · Printf-Oriented Programming</div>
+            <h2 class="section-title">The <code>printf</code> (<code>%n</code>) Weird Machine</h2>
+            <p class="section-sub">How an innocent ANSI C text-formatting function became a Turing-complete virtual CPU capable of playing Tic-Tac-Toe, running Brainfuck, and bypassing Control-Flow Integrity.</p>
+          </div>
+          <button id="btnJumpPrintfLab" class="btn btn-indigo">⚡ Launch Live printf (%n) VM Simulator ↓</button>
+        </div>
+
+        <div class="card guide-shell">
+          <div class="guide-tabs" id="guideTabs">
+            <button class="guide-tab active" data-pane="g-origin">1. Origin Story</button>
+            <button class="guide-tab" data-pane="g-isa">2. The printf ISA</button>
+            <button class="guide-tab" data-pane="g-gates">3. Boolean Gates &amp; Brainfuck</button>
+            <button class="guide-tab" data-pane="g-loop">4. Looping &amp; CFI Bending</button>
+            <button class="guide-tab" data-pane="g-defense">5. Security &amp; Hardening</button>
+            <button class="guide-tab" data-pane="g-refs">6. Verified References</button>
+          </div>
+
+          <!-- TAB 1: ORIGIN STORY -->
+          <div id="g-origin" class="guide-pane active">
+            <div class="guide-grid-2">
+              <div>
+                <h3 style="font-size:1.15rem; font-weight:800; margin-bottom:8px;">How a Print Function Grew a Memory-Write Instruction</h3>
+                <p style="font-size:0.9rem; color:var(--ink-muted); margin-bottom:10px;">
+                  In 1989, the ANSI C committee standardized <code>%n</code> for one modest typographic chore: <strong>recording how many characters <code>printf()</code> had printed so far</strong> so programmers could align multi-column tables without manually counting bytes.
+                </p>
+                <p style="font-size:0.9rem; color:var(--ink-muted); margin-bottom:10px;">
+                  Unlike every other format specifier (<code>%d</code>, <code>%s</code>, <code>%x</code>), which only <em>read</em> arguments, <code>%n</code> takes a pointer argument and <strong>writes</strong> the internal printed-byte counter back into memory:
+                </p>
+                <ul style="padding-left:20px; font-size:0.88rem; color:var(--ink-muted); display:flex; flex-direction:column; gap:5px; margin-bottom:12px;">
+                  <li><code>%hhn</code> — writes <strong>1 byte</strong> (<code>printed_count mod 256</code>) to a <code>signed char *</code></li>
+                  <li><code>%hn</code> — writes <strong>2 bytes</strong> (<code>printed_count mod 65536</code>) to a <code>short *</code></li>
+                  <li><code>%n</code> — writes <strong>4 bytes</strong> (<code>printed_count mod 2^32</code>) to an <code>int *</code></li>
+                </ul>
+              </div>
+              <div>
+                <div class="callout">
+                  <strong>The Accidental CPU Cocktail:</strong><br />
+                  <code>%n</code> alone only gives you a write primitive. Combine it with two POSIX extensions—<strong>positional arguments (<code>%k$</code>)</strong> to reuse any argument out of order and <strong>dynamic field width (<code>%.*k$d</code>)</strong> to pad output by a runtime integer—and <code>printf()</code> suddenly has an accumulator, random-access registers, arithmetic, and memory stores.
+                </div>
+                <div class="code-block">/* Harmless intended use (1989): */
+int col = 0;
+printf("Name: %s%n\n", user, &amp;col);
+
+/* Accidental weird-machine primitive: */
+/* Pads by arg 2$, then writes (cnt mod 256) to *arg3 */
+printf("%1$.*2$d%3$hhn", 0, regA, &amp;dest_byte);</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: THE PRINTF ISA -->
+          <div id="g-isa" class="guide-pane">
+            <h3 style="font-size:1.15rem; font-weight:800; margin-bottom:8px;">The <code>printf</code> Instruction Set Architecture (ISA)</h3>
+            <p style="font-size:0.88rem; color:var(--ink-muted); margin-bottom:12px;">
+              Every core primitive of a traditional CPU maps directly to a standard POSIX <code>printf</code> format specifier:
+            </p>
+            <div style="overflow-x:auto;">
+              <table class="atlas-table">
+                <thead>
+                  <tr>
+                    <th>CPU Primitive</th>
+                    <th>POSIX <code>printf</code> Equivalent</th>
+                    <th>How It Works Under the Hood</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Accumulator Register (<code>ACC</code>)</strong></td>
+                    <td>Internal printed-byte counter (<code>cnt</code>)</td>
+                    <td>Monotonically counts every byte emitted during the current <code>printf()</code> call; wraps naturally modulo <code>256</code> on <code>%hhn</code>.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Add Constant (<code>ADD #W</code>)</strong></td>
+                    <td><code>%Wd</code> or literal chars</td>
+                    <td>Prints an integer padded to minimum width <code>W</code> (e.g., <code>%4$255d</code> with arg <code>4$=0</code>), adding exactly <code>W</code> to <code>cnt</code>.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Add Register (<code>ADD rA</code>)</strong></td>
+                    <td><code>%4$.*2$d</code></td>
+                    <td>Reads runtime integer width from argument <code>2$</code> and emits that many characters, adding <code>arg2</code> to <code>cnt</code>.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Store Byte / Short / Int</strong></td>
+                    <td><code>%3$hhn</code> / <code>%3$hn</code> / <code>%3$n</code></td>
+                    <td>Dereferences pointer argument <code>3$</code> and stores <code>cnt mod 2^8</code>, <code>2^16</code>, or <code>2^32</code> into memory.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Random-Access Addressing</strong></td>
+                    <td><code>%k$</code> (POSIX positional)</td>
+                    <td>Lets a single format string read or write argument slot <code>k</code> repeatedly in any arbitrary order.</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Boolean Bit Sensor</strong></td>
+                    <td><code>%k$s</code> on 2-byte cells</td>
+                    <td>Treats a 2-byte cell as a C-string: <code>[00 00]</code> has <code>strlen=0</code> (bit <code>0</code>); <code>[XX 00]</code> has <code>strlen=1</code> (bit <code>1</code>).</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- TAB 3: BOOLEAN GATES & BRAINFUCK -->
+          <div id="g-gates" class="guide-pane">
+            <div class="guide-grid-2">
+              <div>
+                <h3 style="font-size:1.1rem; font-weight:800; margin-bottom:6px;">1. Two-Byte Bit Encoding</h3>
+                <p style="font-size:0.86rem; color:var(--ink-muted); margin-bottom:10px;">
+                  Store each boolean bit in a 2-byte memory cell whose second byte is always NUL (<code>0x00</code>):
+                </p>
+                <div style="display:flex; flex-wrap:wrap; gap:14px; margin-bottom:14px; align-items:center;">
+                  <div>Bit <strong>0</strong>: <span class="bit-cell-demo"><span>0x00</span><span>0x00</span></span> <span class="mono" style="font-size:0.78rem;">→ strlen = 0</span></div>
+                  <div>Bit <strong>1</strong>: <span class="bit-cell-demo one"><span>0xXX</span><span>0x00</span></span> <span class="mono" style="font-size:0.78rem;">→ strlen = 1</span></div>
+                </div>
+
+                <h3 style="font-size:1.1rem; font-weight:800; margin-bottom:6px;">2. OR Gate: <code>"%1$s%2$s%3$hhn"</code></h3>
+                <table class="atlas-table">
+                  <thead><tr><th>A (1$)</th><th>B (2$)</th><th>Printed (cnt)</th><th>*C (3$)</th><th>Logical Bit</th></tr></thead>
+                  <tbody>
+                    <tr><td>0 (<code>00 00</code>)</td><td>0 (<code>00 00</code>)</td><td>0 + 0 = 0</td><td><code>0x00</code></td><td><strong>0</strong></td></tr>
+                    <tr><td>0 (<code>00 00</code>)</td><td>1 (<code>XX 00</code>)</td><td>0 + 1 = 1</td><td><code>0x01</code></td><td><strong>1</strong></td></tr>
+                    <tr><td>1 (<code>XX 00</code>)</td><td>0 (<code>00 00</code>)</td><td>1 + 0 = 1</td><td><code>0x01</code></td><td><strong>1</strong></td></tr>
+                    <tr><td>1 (<code>XX 00</code>)</td><td>1 (<code>XX 00</code>)</td><td>1 + 1 = 2</td><td><code>0x02</code></td><td><strong>1</strong> (non-zero!)</td></tr>
+                  </tbody>
+                </table>
+
+                <h3 style="font-size:1.1rem; font-weight:800; margin:12px 0 6px;">3. NOT Gate: <code>"%4$255d%1$s%2$hhn"</code></h3>
+                <p style="font-size:0.85rem; color:var(--ink-muted);">
+                  Starting from <code>cnt = 0</code> (with arg <code>4$ = 0</code>), <code>%4$255d</code> emits 255 bytes:
+                </p>
+                <ul style="padding-left:18px; font-size:0.84rem; color:var(--ink-muted); margin-top:4px;">
+                  <li>If <code>A = 0</code> (<code>strlen=0</code>): <code>(255 + 0) mod 256 = 255 (0xFF)</code> → valid <strong>1-bit</strong>!</li>
+                  <li>If <code>A = 1</code> (<code>strlen=1</code>): <code>(255 + 1) mod 256 = 0 (0x00)</code> → valid <strong>0-bit</strong>!</li>
+                </ul>
+                <div class="callout" style="margin-top:10px;">
+                  <strong>Universal Completeness (NOR):</strong> Combining <code>OR</code> + <code>NOT</code> yields <code>NOR</code>, which is functionally complete. Need to reset <code>cnt mod 256</code> mid-call? Printing <code>255</code> extra copies of <code>%1$s</code> cancels <code>1</code> copy since <code>(1 + 255)·x ≡ 0 (mod 256)</code>!
+                </div>
+              </div>
+
+              <div>
+                <h3 style="font-size:1.1rem; font-weight:800; margin-bottom:6px;">4. Carlini’s <code>printf-tac-toe</code> ASCII Trick</h3>
+                <p style="font-size:0.85rem; color:var(--ink-muted); margin-bottom:8px;">
+                  Linear combinations compute ASCII directly in one format string: repeating <code>%1$s</code> 47 times (P1) + <code>%2$s</code> 56 times (P2) + <code>%4$32d%3$hhn</code> computes:
+                </p>
+                <div class="code-block">*cell = 32 + 47*P1 + 56*P2
+  P1=0, P2=0  →  32  (' ' empty square)
+  P1=1, P2=0  →  79  ('O' Player 1)
+  P1=0, P2=1  →  88  ('X' Player 2)</div>
+
+                <h3 style="font-size:1.1rem; font-weight:800; margin:14px 0 6px;">5. Brainfuck-in-<code>printf</code> (<code>HexHive/printbf</code>)</h3>
+                <table class="atlas-table">
+                  <thead><tr><th>BF Op</th><th><code>printf</code> Primitive</th><th>Effect</th></tr></thead>
+                  <tbody>
+                    <tr><td><code>&gt;</code> / <code>&lt;</code></td><td><code>%1$.*1$d%2$hn</code> / <code>+65535</code></td><td>Increment / decrement 16-bit tape pointer</td></tr>
+                    <tr><td><code>+</code></td><td><code>%3$.*3$d%4$hhn</code></td><td>Increment current tape cell mod 256</td></tr>
+                    <tr><td><code>-</code></td><td><code>%3$255d%3$.*3$d%4$hhn</code></td><td>Add 255 (decrement mod 256)</td></tr>
+                    <tr><td><code>.</code> / <code>,</code></td><td><code>%3$c</code> / <code>scanf("%hhd")</code></td><td>Print char / read input byte</td></tr>
+                    <tr><td><code>[</code> / <code>]</code></td><td>Conditional cursor overwrite</td><td>Rewrite saved format pointer if cell == 0</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 4: LOOPING & CONTROL-FLOW BENDING -->
+          <div id="g-loop" class="guide-pane">
+            <div class="guide-grid-2">
+              <div>
+                <h3 style="font-size:1.1rem; font-weight:800; margin-bottom:8px;">Two Ways to Loop Forever</h3>
+                <p style="font-size:0.88rem; color:var(--ink-muted); margin-bottom:10px;">
+                  A single forward pass of <code>printf()</code> is a bounded combinational circuit. To reach full Turing completeness, you add a feedback loop in one of two ways:
+                </p>
+                <div class="callout">
+                  <strong>Model A — External Clock (100% Standards-Compliant):</strong><br />
+                  <code>while (*ok) printf(fmt, ...);</code><br />
+                  Used in Carlini’s 27th IOCCC winner <code>printf-tac-toe</code>. Each loop tick runs one giant format string that computes the next game board, checks win conditions, writes <code>0</code> to <code>*ok</code> to halt, and even dynamically writes <code>"%hhd"</code> into <code>scanf</code>’s format string.
+                </div>
+                <div class="callout" style="border-left-color:var(--cat-binaries); background:color-mix(in srgb, var(--cat-binaries) 7%, var(--bg-subtle));">
+                  <strong>Model B — Single-Call Self-Looping (Carlini et al., USENIX Security 2015, §6.2.1):</strong><br />
+                  Inside a real glibc <code>printf()</code> call, the internal format-string cursor pointer is spilled onto the stack whenever <code>printf()</code> calls helper routines (like <code>puts()</code>) to emit literal text. Using <code>%n</code> to overwrite that saved stack slot rewinds the format cursor mid-call—looping indefinitely without ever returning!
+                </div>
+              </div>
+              <div>
+                <h3 style="font-size:1.1rem; font-weight:800; margin-bottom:8px;">Why It Breaks Control-Flow Integrity (CFI)</h3>
+                <p style="font-size:0.88rem; color:var(--ink-muted); margin-bottom:10px;">
+                  <strong>Control-Flow Integrity (CFI)</strong> stops traditional ROP/shellcode attacks by verifying that every indirect jump and function return targets a valid location in the program’s static Control-Flow Graph.
+                </p>
+                <p style="font-size:0.88rem; color:var(--ink-muted); margin-bottom:10px;">
+                  In <em>Control-Flow Bending</em> (2015), Carlini et al. proved that even <strong>Fully-Precise Static CFI</strong> cannot stop a data-only attacker who corrupts a pointer passed to <code>printf()</code>. Calling <code>printf</code> is a completely legal edge in the CFG—yet once inside, the attacker’s format string executes arbitrary Turing-complete logic without violating a single CFI check.
+                </p>
+                <div class="code-block">Legal CFG edge:  app() ──▶ printf(attacker_fmt, ...)
+Inside printf():  [Turing-complete weird machine runs]
+Legal CFG return: printf() ──▶ app()   // CFI sees ZERO violations!</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 5: SECURITY & HARDENING -->
+          <div id="g-defense" class="guide-pane">
+            <h3 style="font-size:1.15rem; font-weight:800; margin-bottom:10px;">Security Reality &amp; Modern Hardening</h3>
+            <p style="font-size:0.88rem; color:var(--ink-muted); margin-bottom:14px;">
+              Classic format-string vulnerabilities (<code>printf(user_input)</code>) and data-only Control-Flow Bending pushed compiler and libc maintainers to lock down <code>%n</code> aggressively:
+            </p>
+            <div class="defense-grid">
+              <div class="card defense-card" style="box-shadow:none; background:var(--bg-subtle);">
+                <div class="defense-num">COMPILER</div>
+                <strong><code>-Wformat-security</code></strong>
+                <p style="font-size:0.82rem; color:var(--ink-muted);">GCC and Clang flag non-literal format strings at compile time, catching <code>printf(buf)</code> before it ships.</p>
+              </div>
+              <div class="card defense-card" style="box-shadow:none; background:var(--bg-subtle);">
+                <div class="defense-num">GLIBC</div>
+                <strong><code>_FORTIFY_SOURCE=2/3</code></strong>
+                <p style="font-size:0.82rem; color:var(--ink-muted);">Aborts immediately (<code>*** %n in writable segment detected ***</code>) if <code>%n</code> appears in a writable memory buffer, and bans positional gaps.</p>
+              </div>
+              <div class="card defense-card" style="box-shadow:none; background:var(--bg-subtle);">
+                <div class="defense-num">WINDOWS / ANDROID</div>
+                <strong><code>%n</code> Disabled or Removed</strong>
+                <p style="font-size:0.82rem; color:var(--ink-muted);">MSVC disabled <code>%n</code> by default since Visual Studio 2005 (<code>_set_printf_count_output</code>); Android Bionic and hardened libcs drop <code>%n</code> entirely.</p>
+              </div>
+              <div class="card defense-card" style="box-shadow:none; background:var(--bg-subtle);">
+                <div class="defense-num">MODERN LANGUAGES</div>
+                <strong>Zero-Write Formatters</strong>
+                <p style="font-size:0.82rem; color:var(--ink-muted);">Rust <code>format!</code>, Go <code>fmt</code>, and Python f-strings have no <code>%n</code> specifier at all—formatting is strictly read-only.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 6: VERIFIED REFERENCES -->
+          <div id="g-refs" class="guide-pane">
+            <h3 style="font-size:1.15rem; font-weight:800; margin-bottom:6px;">Verified Papers &amp; Playable Repositories</h3>
+            <p style="font-size:0.86rem; color:var(--ink-muted);">Explore the original academic research and open-source compilers behind Printf-Oriented Programming:</p>
+            <div class="ref-grid">
+              <a class="ref-card" href="https://www.usenix.org/conference/usenixsecurity15/technical-sessions/presentation/carlini" target="_blank" rel="noopener noreferrer">
+                <span class="pill" style="background:#4F46E518; color:#4F46E5; width:fit-content;">USENIX Security 2015</span>
+                <strong>Control-Flow Bending (Paper Page) ↗</strong>
+                <span style="font-size:0.8rem; color:var(--ink-muted);">Carlini, Barresi, Payer, Wagner &amp; Gross — proves single-call <code>printf</code> Turing completeness (§6.2.1).</span>
+              </a>
+              <a class="ref-card" href="https://files.usenix.org/s3fs-public/cdn/sec15-paper-carlini.pdf" target="_blank" rel="noopener noreferrer">
+                <span class="pill" style="background:#DC262618; color:#DC2626; width:fit-content;">Direct PDF</span>
+                <strong>Control-Flow Bending (Full PDF) ↗</strong>
+                <span style="font-size:0.8rem; color:var(--ink-muted);">Full technical paper detailing the format-string pointer rewind and CFI bypass.</span>
+              </a>
+              <a class="ref-card" href="https://github.com/carlini/printf-tac-toe" target="_blank" rel="noopener noreferrer">
+                <span class="pill" style="background:#05966918; color:#059669; width:fit-content;">27th IOCCC Winner</span>
+                <strong>carlini/printf-tac-toe ↗</strong>
+                <span style="font-size:0.8rem; color:var(--ink-muted);">Complete playable Tic-Tac-Toe written inside a single <code>printf</code> call per turn.</span>
+              </a>
+              <a class="ref-card" href="https://github.com/HexHive/printbf" target="_blank" rel="noopener noreferrer">
+                <span class="pill" style="background:#7C3AED18; color:#7C3AED; width:fit-content;">Compiler Repo</span>
+                <strong>HexHive/printbf ↗</strong>
+                <span style="font-size:0.8rem; color:var(--ink-muted);">Compiles arbitrary Brainfuck programs directly into POSIX <code>printf</code> format strings.</span>
+              </a>
+              <a class="ref-card" href="https://yduf.github.io/printf-turing-complete/" target="_blank" rel="noopener noreferrer">
+                <span class="pill" style="background:#D9770618; color:#D97706; width:fit-content;">Interactive Walkthrough</span>
+                <strong>yduf/printf-turing-complete ↗</strong>
+                <span style="font-size:0.8rem; color:var(--ink-muted);">Visual step-by-step explanation of <code>printf</code> logic gates and Turing completeness.</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================================
+         SECTION 3: INTERACTIVE WEIRD MACHINE PLAYGROUND (4 PLAYABLE LABS)
+         ========================================================================= -->
+    <section id="labs">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="section-kicker">Hands-On Experiments</div>
+            <h2 class="section-title">Interactive Weird Machine Playground</h2>
+            <p class="section-sub">Step through 4 live, self-contained weird machines right in your browser—starting with the brand-new <code>printf</code> (<code>%n</code>) VM Simulator.</p>
+          </div>
+        </div>
+
+        <div class="lab-tabs" id="labTabs">
+          <button class="lab-tab active" data-lab="lab1">1. printf (%n) VM Simulator ★</button>
+          <button class="lab-tab" data-lab="lab2">2. Pure-CSS Rule 110 Gate</button>
+          <button class="lab-tab" data-lab="lab3">3. Polyglot X-Ray (PNG+PDF+ZIP)</button>
+          <button class="lab-tab" data-lab="lab4">4. OpenType GSUB &amp; Risk Lab</button>
+        </div>
+
+        <!-- LAB 1: printf (%n) WEIRD-MACHINE SIMULATOR -->
+        <div id="lab1" class="card lab-panel active">
+          <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; padding-bottom:12px; border-bottom:1px solid var(--border);">
+            <div style="display:flex; flex-wrap:wrap; gap:6px;" id="pfPresets">
+              <button class="btn btn-sm btn-indigo" data-preset="or">1. OR Gate</button>
+              <button class="btn btn-sm" data-preset="not">2. NOT Gate (Mod-256)</button>
+              <button class="btn btn-sm" data-preset="nor">3. NOR Universal (2-Pass)</button>
+              <button class="btn btn-sm" data-preset="adder">4. Register Adder (Dynamic Width)</button>
+              <button class="btn btn-sm" data-preset="tictac">5. printf-tac-toe ASCII Cell</button>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; font-size:0.78rem;">
+              <label for="pfHardening" style="font-weight:700; color:var(--ink-muted);">Libc Mode:</label>
+              <select id="pfHardening" class="select" style="width:auto; padding:5px 10px; font-size:0.78rem;">
+                <option value="unprotected">Unprotected libc (%n allowed)</option>
+                <option value="fortify">glibc _FORTIFY_SOURCE=2 (blocks writable %n)</option>
+                <option value="msvc">MSVC Default (%n disabled)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="lab-split">
+            <div style="display:flex; flex-direction:column; gap:12px;">
+              <div id="pfInputControls" style="background:var(--bg-subtle); border:1.5px solid var(--border); border-radius:10px; padding:12px;"></div>
+
+              <div>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                  <label for="pfFormatInput" style="font-size:0.8rem; font-weight:700;">POSIX Format String (editable — use <code>;</code> for multi-pass):</label>
+                  <span class="mono" style="font-size:0.72rem; color:var(--ink-faint);" id="pfPresetNote"></span>
+                </div>
+                <textarea id="pfFormatInput" class="input mono" rows="3" spellcheck="false" style="font-size:0.78rem; background:var(--code-bg);"></textarea>
+              </div>
+
+              <div>
+                <div style="font-size:0.76rem; font-weight:700; color:var(--ink-muted); margin-bottom:4px;">Tokenized Specifier Strip (red = memory write):</div>
+                <div class="pf-token-strip" id="pfTokenStrip"></div>
+              </div>
+
+              <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                <button id="pfBtnStep" class="btn btn-indigo">Step +1 Specifier</button>
+                <button id="pfBtnRun" class="btn btn-primary">▶ Run All</button>
+                <button id="pfBtnReset" class="btn">↺ Reset</button>
+              </div>
+            </div>
+
+            <div>
+              <div id="pfAbortBanner" class="pf-abort-banner"></div>
+
+              <div class="pf-counters">
+                <div class="pf-stat">
+                  <div class="pf-stat-lbl">Printed Counter (cnt)</div>
+                  <div class="pf-stat-val" id="pfCntVal">0</div>
+                </div>
+                <div class="pf-stat">
+                  <div class="pf-stat-lbl">cnt mod 256</div>
+                  <div class="pf-stat-val" id="pfModVal">0 (0x00)</div>
+                </div>
+                <div class="pf-stat">
+                  <div class="pf-stat-lbl">Pass / Token</div>
+                  <div class="pf-stat-val" id="pfPassVal">P1 · 0/0</div>
+                </div>
+              </div>
+
+              <div style="overflow-x:auto; margin-bottom:10px;">
+                <table class="atlas-table" style="margin:0;">
+                  <thead><tr><th>Arg</th><th>Role</th><th>2-Byte Cell / Value</th><th>Decoded</th></tr></thead>
+                  <tbody id="pfMemBody"></tbody>
+                </table>
+              </div>
+
+              <div id="pfTicTacPreview" style="display:none; align-items:center; gap:12px; padding:10px; background:var(--bg-subtle); border:1.5px solid var(--border); border-radius:8px; margin-bottom:10px;">
+                <div class="pf-tictac-box" id="pfTicTacChar"> </div>
+                <div style="font-size:0.8rem; color:var(--ink-muted);">
+                  <strong>Tic-Tac-Toe Board Cell (<code>*arg3</code>):</strong><br />
+                  <span id="pfTicTacDesc">ASCII 32 (' ') — Empty square</span>
+                </div>
+              </div>
+
+              <div style="font-size:0.74rem; font-weight:700; color:var(--ink-muted); margin-bottom:4px;">Virtual <code>stdout</code> Stream &amp; Execution Trace:</div>
+              <div class="pf-trace" id="pfTrace"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- LAB 2: PURE-CSS RULE 110 GATE & 5x4 RUNNER -->
+        <div id="lab2" class="card lab-panel">
+          <div class="lab-split">
+            <div>
+              <h3 style="font-size:1.05rem; font-weight:800; margin-bottom:6px;">Rule 110 via CSS Combinators &amp; Blind Clock</h3>
+              <p style="font-size:0.84rem; color:var(--ink-muted);">
+                Toggle the 3 parent checkboxes (<code>L, M, R</code>). CSS evaluates Rule 110 (<code>110, 101, 011, 010, 001 → 1</code>) and reveals a stacked <code>&lt;label&gt;</code> only when <code>#out</code> must flip to <code>1</code>.
+              </p>
+              <div class="css-bits">
+                <div class="bit-toggle" id="cssBitL">L = 0</div>
+                <div class="bit-toggle on" id="cssBitM">M = 1</div>
+                <div class="bit-toggle" id="cssBitR">R = 0</div>
+              </div>
+              <div class="code-block" id="cssSelectorOut" style="margin:10px 0;"></div>
+              <div class="clock-stage" id="cssClockStage"></div>
+              <div style="margin-top:10px; display:flex; align-items:center; justify-content:space-between; font-size:0.82rem;">
+                <span>Output <code>#out</code>: <strong class="mono" id="cssOutState">0</strong></span>
+                <button id="cssResetOut" class="btn btn-sm">Reset #out</button>
+              </div>
+            </div>
+            <div>
+              <h3 style="font-size:1.05rem; font-weight:800; margin-bottom:6px;">5-Cell × 4-Row Mini Rule 110 Runner</h3>
+              <p style="font-size:0.84rem; color:var(--ink-muted); margin-bottom:10px;">
+                Click Gen 0 cells to customize the seed, then click the single <strong>Blind Clock Pulse</strong> button to drain the stacked label queue.
+              </p>
+              <div id="r110Board" style="display:flex; flex-direction:column; gap:6px;"></div>
+              <div style="margin-top:12px; display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+                <button id="r110Pulse" class="btn btn-primary btn-sm">⚡ Blind Clock Pulse</button>
+                <button id="r110Reset" class="btn btn-sm">Reset Rows 1–3</button>
+                <span class="mono" style="font-size:0.75rem; color:var(--ink-muted);" id="r110QueueInfo"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- LAB 3: POLYGLOT X-RAY (PNG + PDF + ZIP) -->
+        <div id="lab3" class="card lab-panel">
+          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px;">
+            <div style="display:flex; flex-wrap:wrap; gap:6px;" id="polyModes">
+              <button class="btn btn-sm btn-primary" data-mode="all">Overview (All 3)</button>
+              <button class="btn btn-sm" data-mode="png">PNG Parser</button>
+              <button class="btn btn-sm" data-mode="pdf">PDF Parser</button>
+              <button class="btn btn-sm" data-mode="zip">ZIP Parser</button>
+            </div>
+            <div style="display:flex; gap:8px;">
+              <button id="polyStepBtn" class="btn btn-sm">Step Read-Head →</button>
+              <button id="polyResetStep" class="btn btn-sm">Reset</button>
+            </div>
+          </div>
+          <div class="lab-split">
+            <div class="poly-stack" id="polyStack"></div>
+            <div class="card" style="padding:16px; background:var(--bg-subtle); box-shadow:none;" id="polyInspector"></div>
+          </div>
+        </div>
+
+        <!-- LAB 4: OPENTYPE GSUB (FONTEMON) -->
+        <div id="lab4" class="card lab-panel">
+          <div class="lab-split">
+            <div style="display:flex; flex-direction:column; gap:12px; align-items:center;">
+              <div class="gsub-lcd-wrap">
+                <canvas id="gsubCanvas" width="260" height="182"></canvas>
+                <div class="gsub-status" id="gsubScreenCaption">MEADOW — Press W to enter Tall Grass</div>
+              </div>
+              <div style="display:flex; flex-wrap:wrap; gap:6px; justify-content:center;">
+                <button class="btn btn-sm gsub-key" data-k="w">W (North)</button>
+                <button class="btn btn-sm gsub-key" data-k="a">A (West)</button>
+                <button class="btn btn-sm gsub-key" data-k="s">S (South)</button>
+                <button class="btn btn-sm gsub-key" data-k="d">D (East)</button>
+                <button class="btn btn-sm btn-primary gsub-key" data-k="e">E (Action)</button>
+                <button class="btn btn-sm" id="gsubReset">↺ Reset</button>
+              </div>
+              <input id="gsubTypeInput" class="input mono" placeholder="Or type w/a/s/d/e here..." style="max-width:300px;" />
+            </div>
+            <div>
+              <h3 style="font-size:1.05rem; font-weight:800; margin-bottom:6px;">AtlasMon: OpenType <code>GSUB</code> Ligature Engine</h3>
+              <p style="font-size:0.84rem; color:var(--ink-muted); margin-bottom:8px;">
+                Every keypress appends a character; OpenType <code>GSUB</code> merges the current frame glyph + key into the next frame glyph—zero JS!
+              </p>
+              <div class="code-block" id="gsubStringBox" style="margin-bottom:8px;"></div>
+              <div class="code-block" id="gsubRuleBox" style="margin-bottom:10px;"></div>
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                <strong style="font-size:0.8rem;">Embed <code>fontemon_web.otf</code> CSS:</strong>
+                <button id="btnCopyFontemonCss" class="btn btn-sm">📋 Copy CSS</button>
+              </div>
+              <div class="code-block" id="fontemonCssSnippet" style="font-size:0.74rem;">@font-face {
+  font-family: "Fontemon";
+  src: url("fontemon_web.otf") format("opentype");
+}
+.fontemon-box { font-family: "Fontemon"; font-variant-ligatures: discretionary-ligatures; }</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================================
+         SECTION 4: SPECIMEN CATALOG (30 SPECIMENS)
+         ========================================================================= -->
+    <section id="catalog">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="section-kicker">Curated Specimen Index</div>
+            <h2 class="section-title">The Weird Machines Catalog</h2>
+            <p class="section-sub">Filter 30 specimens by category, computational power, or origin. Click any card to inspect its anatomy, real-world exploits, and defenses.</p>
+          </div>
+          <button id="btnOpenAddModal" class="btn btn-primary">+ Add Custom Specimen</button>
+        </div>
+
+        <div class="filter-bar">
+          <div class="cat-pills" id="catPills"></div>
+          <div class="controls-row">
+            <input id="searchInput" class="input" type="search" placeholder="Search specimens, CVEs, tricks (e.g., printf, JBIG2, Doom)..." />
+            <select id="powerFilter" class="select">
+              <option value="ALL">All Power Levels</option>
+              <option value="Turing-Complete">Turing-Complete</option>
+              <option value="Bounded / Unrolled">Bounded / Unrolled</option>
+              <option value="Finite State">Finite State</option>
+              <option value="Parser Differential">Parser Differential</option>
+              <option value="Zero Weirdness">Zero Weirdness</option>
+            </select>
+            <select id="originFilter" class="select">
+              <option value="ALL">All Origins</option>
+              <option value="Accidental">Accidental</option>
+              <option value="Weaponized">Weaponized</option>
+              <option value="Intentional PoC">Intentional PoC</option>
+              <option value="Defensive">Defensive</option>
+            </select>
+            <select id="sortSelect" class="select">
+              <option value="featured">Sort: Featured</option>
+              <option value="newest">Sort: Newest First</option>
+              <option value="oldest">Sort: Oldest First</option>
+              <option value="name">Sort: Name (A–Z)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="catalog-grid" id="catalogGrid"></div>
+      </div>
+    </section>
+
+    <!-- =========================================================================
+         SECTION 5: TIMELINE (1989–2026) & DEFENSES
+         ========================================================================= -->
+    <section id="timeline">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="section-kicker">Chronicle of Unintended Computation</div>
+            <h2 class="section-title">Weird Machines Timeline (1989–2026)</h2>
+            <p class="section-sub">From ANSI C’s <code>%n</code> specifier to 2026 JPEG XL SHA-256 processors. Click any milestone to inspect it.</p>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:6px;" id="eraFilters">
+            <button class="btn btn-sm btn-primary" data-era="all">All Eras</button>
+            <button class="btn btn-sm" data-era="early">1986–2005</button>
+            <button class="btn btn-sm" data-era="mid">2006–2019</button>
+            <button class="btn btn-sm" data-era="modern">2020–2026</button>
+          </div>
+        </div>
+        <div class="timeline-list" id="timelineList"></div>
+      </div>
+    </section>
+
+    <section id="defenses">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="section-kicker">How Defenders Tame Weird Machines</div>
+            <h2 class="section-title">The Modern Defense Stack</h2>
+            <p class="section-sub">Data will always try to become code—modern defense shrinks specs, verifies parsers, and locks down libc.</p>
+          </div>
+        </div>
+        <div class="defense-grid">
+          <div class="card defense-card">
+            <div class="defense-num">01 / LANGSEC</div>
+            <h3 style="font-size:1rem; font-weight:800;">Canonical Formats</h3>
+            <p style="font-size:0.83rem; color:var(--ink-muted);">Favor bijective, single-pass formats with zero arbitrary pointers or comment chunks—like <strong>Farbfeld</strong> or <strong>QOI</strong>.</p>
+          </div>
+          <div class="card defense-card">
+            <div class="defense-num">02 / MEMORY SAFETY</div>
+            <h3 style="font-size:1rem; font-weight:800;">Rust &amp; Wuffs Parsers</h3>
+            <p style="font-size:0.83rem; color:var(--ink-muted);">Eliminate breakout bugs with Rust (<strong>Skrifa / Fontations</strong>, Chromium PNG/BMP) or compile-time verified <strong>Google Wuffs</strong>.</p>
+          </div>
+          <div class="card defense-card">
+            <div class="defense-num">03 / ISOLATION</div>
+            <h3 style="font-size:1rem; font-weight:800;">Disposable Sandboxes</h3>
+            <p style="font-size:0.83rem; color:var(--ink-muted);">Isolate parsers inside <strong>Apple BlastDoor</strong>, browser site isolation, or ephemeral Firecracker microVMs.</p>
+          </div>
+          <div class="card defense-card">
+            <div class="defense-num">04 / FLATTENING</div>
+            <h3 style="font-size:1rem; font-weight:800;">CDR &amp; Dangerzone</h3>
+            <p style="font-size:0.83rem; color:var(--ink-muted);">Render untrusted PDFs and Office docs to dumb pixels inside network-less containers, incinerating hidden VMs.</p>
+          </div>
+          <div class="card defense-card">
+            <div class="defense-num">05 / LIBC &amp; COMPILER</div>
+            <h3 style="font-size:1rem; font-weight:800;">Hardening &amp; <code>%n</code> Removal</h3>
+            <p style="font-size:0.83rem; color:var(--ink-muted);">Enforce <code>-Wformat-security</code>, <code>_FORTIFY_SOURCE=2/3</code>, disable <code>%n</code> in libc, and use <strong>eBPF</strong>-style static verifiers.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <strong>The Weird Machines Atlas</strong> · Modular field guide · Zero external dependencies.
+    </div>
+  </footer>
+
+  <!-- =========================================================================
+       SPECIMEN INSPECTION MODAL
+       ========================================================================= -->
+  <div class="modal-backdrop" id="specimenModal">
+    <div class="modal" role="dialog" aria-modal="true">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px;">
+        <div>
+          <div id="mBadges" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;"></div>
+          <h2 id="mTitle" style="font-size:1.38rem; font-weight:900; line-height:1.2;"></h2>
+          <p id="mHook" style="font-size:0.88rem; font-weight:600; margin-top:4px;"></p>
+        </div>
+        <button id="btnCloseModal" class="btn btn-sm">✕ Close</button>
+      </div>
+      <div>
+        <div class="section-kicker" style="margin-bottom:4px;">What's Going On?</div>
+        <p id="mExplain" style="font-size:0.9rem; color:var(--ink-muted);"></p>
+      </div>
+      <div>
+        <div class="section-kicker" style="margin-bottom:6px;">Anatomy of the Machine</div>
+        <div class="anatomy-grid">
+          <div class="anatomy-box"><strong>Memory / State</strong><span id="mMem"></span></div>
+          <div class="anatomy-box"><strong>Logic / Ops</strong><span id="mLogic"></span></div>
+          <div class="anatomy-box"><strong>Clock / Execution</strong><span id="mClock"></span></div>
+        </div>
+      </div>
+      <div>
+        <div class="section-kicker" style="margin-bottom:4px;">Past &amp; Real-World Use Cases</div>
+        <p id="mUses" style="font-size:0.86rem; color:var(--ink-muted);"></p>
+      </div>
+      <div>
+        <div class="section-kicker" style="margin-bottom:4px;">How Defenders Tame It</div>
+        <p id="mDefenses" style="font-size:0.86rem; color:var(--ink-muted);"></p>
+      </div>
+      <div id="mLinksWrap" style="display:none; padding-top:10px; border-top:1px dashed var(--border);">
+        <div class="section-kicker" style="margin-bottom:4px;">Original Sources, Repos &amp; Live Demos</div>
+        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:6px;" id="mLinksList"></div>
+      </div>
+      <div id="mActionsWrap" style="display:flex; flex-wrap:wrap; gap:8px; padding-top:8px; border-top:1px dashed var(--border);">
+        <button id="mLaunchLab" class="btn btn-primary" style="display:none;">⚡ Launch Matching Interactive Lab</button>
+        <button id="mJumpGuide" class="btn btn-indigo" style="display:none;">📖 Read Full printf (%n) Guide</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       ADD CUSTOM SPECIMEN MODAL
+       ========================================================================= -->
+  <div class="modal-backdrop" id="addModal">
+    <div class="modal" role="dialog" aria-modal="true">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h2 style="font-size:1.25rem; font-weight:900;">+ Add Custom Specimen</h2>
+        <button id="btnCloseAddModal" class="btn btn-sm">✕ Close</button>
+      </div>
+      <form id="addSpecimenForm" style="display:flex; flex-direction:column; gap:10px;">
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <input id="fName" class="input" required placeholder="Specimen Name" />
+          <input id="fYear" class="input" required placeholder="Year (e.g., 2026)" />
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px;">
+          <select id="fCategory" class="select">
+            <option value="Libc / Format Strings">Libc / Format Strings</option>
+            <option value="Images & Media">Images &amp; Media</option>
+            <option value="Documents & Fonts">Documents &amp; Fonts</option>
+            <option value="Binaries & Hardware">Binaries &amp; Hardware</option>
+            <option value="Games & Esoterica">Games &amp; Esoterica</option>
+            <option value="Anti-Weird Formats">Anti-Weird Formats</option>
+          </select>
+          <select id="fPower" class="select">
+            <option value="Turing-Complete">Turing-Complete</option>
+            <option value="Bounded / Unrolled">Bounded / Unrolled</option>
+            <option value="Finite State">Finite State</option>
+            <option value="Parser Differential">Parser Differential</option>
+            <option value="Zero Weirdness">Zero Weirdness</option>
+          </select>
+          <select id="fOrigin" class="select">
+            <option value="Accidental">Accidental</option>
+            <option value="Weaponized">Weaponized</option>
+            <option value="Intentional PoC">Intentional PoC</option>
+            <option value="Defensive">Defensive</option>
+          </select>
+        </div>
+        <input id="fHook" class="input" required placeholder="Witty 1-line tagline" />
+        <textarea id="fSummary" class="input" rows="2" required placeholder="Short description..."></textarea>
+        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
+          <input id="fMem" class="input" required placeholder="Memory / State" />
+          <input id="fLogic" class="input" required placeholder="Logic / Ops" />
+          <input id="fClock" class="input" required placeholder="Clock / Execution" />
+        </div>
+        <input id="fDefenses" class="input" required placeholder="How defenders tame it" />
+        <input id="fUrl" class="input" type="url" placeholder="Reference URL (optional)" />
+        <div style="display:flex; justify-content:flex-end; margin-top:6px;">
+          <button type="submit" class="btn btn-primary">Save to Local Atlas</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast" id="toast">Copied!</div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

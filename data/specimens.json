@@ -1,0 +1,764 @@
+[
+  {
+    "id": "printf-pop",
+    "name": "Printf-Oriented Programming (printf %n)",
+    "category": "Libc / Format Strings",
+    "year": "1989 / 2015",
+    "yearSort": 2015,
+    "power": "Turing-Complete",
+    "origin": "Weaponized",
+    "weirdness": 5,
+    "hook": "ANSI C’s %n write specifier + POSIX positional args turn printf() into a Turing-complete VM that plays Tic-Tac-Toe and bypasses CFI.",
+    "summary": "By encoding bits in 2-byte cells, using %s as a strlen sensor, %.*d for dynamic width addition, and %hhn to store (cnt mod 256), printf() executes arbitrary logic—and even loops inside a single call by overwriting its spilled format cursor.",
+    "explanation": "Standardized in 1989 for column alignment, %n writes the printed-byte count to a pointer. Carlini et al. (USENIX Security 2015) proved printf() is Turing-complete and can bend Control-Flow Integrity without a single illegal jump.",
+    "anatomy": {
+      "memory": "2-byte bit cells ([00 00] / [XX 00]) + printed-byte accumulator",
+      "logic": "%s (OR), %255d+%s (NOT mod 256), %.*d (ADD), %hhn (STORE)",
+      "clock": "External while(*ok) loop or single-call stack cursor rewind"
+    },
+    "useCases": "Control-Flow Bending (USENIX 2015), carlini/printf-tac-toe (27th IOCCC winner), HexHive/printbf Brainfuck compiler.",
+    "defenses": "-Wformat-security, glibc _FORTIFY_SOURCE=2/3 (blocks writable %n), MSVC disabling %n by default, Rust/Go/Python formatters.",
+    "labId": "lab1",
+    "hasGuide": true,
+    "links": [
+      {
+        "label": "USENIX Security 2015 Paper",
+        "url": "https://www.usenix.org/conference/usenixsecurity15/technical-sessions/presentation/carlini",
+        "type": "paper"
+      },
+      {
+        "label": "Control-Flow Bending PDF",
+        "url": "https://files.usenix.org/s3fs-public/cdn/sec15-paper-carlini.pdf",
+        "type": "paper"
+      },
+      {
+        "label": "carlini/printf-tac-toe",
+        "url": "https://github.com/carlini/printf-tac-toe",
+        "type": "repo"
+      },
+      {
+        "label": "HexHive/printbf",
+        "url": "https://github.com/HexHive/printbf",
+        "type": "repo"
+      }
+    ]
+  },
+  {
+    "id": "jbig2",
+    "name": "JBIG2 / FORCEDENTRY (CVE-2021-30860)",
+    "category": "Images & Media",
+    "year": "2021",
+    "yearSort": 2021,
+    "power": "Turing-Complete",
+    "origin": "Weaponized",
+    "weirdness": 5,
+    "hook": "70,000+ boolean pixel ops constructing a 64-bit virtual CPU inside CoreGraphics’ PDF JBIG2 decoder.",
+    "summary": "After an integer overflow expanded the JBIG2 bitmap canvas over live heap memory, NSO Group chained standard AND/OR/XOR/XNOR pixel operators into a virtual CPU to defeat ASLR.",
+    "explanation": "JBIG2 combines monochrome regions with bitwise operators. Overwriting the bitmap bounds let those pixel gates read and compute over heap memory without native code.",
+    "anatomy": {
+      "memory": "Out-of-bounds heap memory treated as a 1-bit canvas",
+      "logic": "JBIG2 region AND, OR, XOR, XNOR pixel gates",
+      "clock": "Sequential stream of 70,000+ JBIG2 segment commands"
+    },
+    "useCases": "NSO Group zero-click iMessage exploit (CVE-2021-30860, analyzed by Google Project Zero).",
+    "defenses": "Strict integer-overflow checks, Apple BlastDoor sandboxing, Lockdown Mode, CDR pixel-flattening.",
+    "links": [
+      {
+        "label": "Project Zero Analysis",
+        "url": "https://projectzero.google/2021/12/a-deep-dive-into-nso-zero-click.html",
+        "type": "paper"
+      }
+    ]
+  },
+  {
+    "id": "fontemon",
+    "name": "Fontemon (OpenType GSUB)",
+    "category": "Documents & Fonts",
+    "year": "2021",
+    "yearSort": 2021,
+    "power": "Finite State",
+    "origin": "Intentional PoC",
+    "weirdness": 5,
+    "hook": "A 4,696-frame Pokémon-style RPG inside a ~975 KB .otf font using discretionary ligatures.",
+    "summary": "Built by Michael Mulet, Fontemon chains OpenType GSUB ligature substitutions so every keypress in a plain text box advances a playable monster-catching RPG with zero JavaScript.",
+    "explanation": "OpenType GSUB tables merge character sequences into ligatures. Fontemon abuses thousands of chained ligatures to replace the current frame glyph + typed key with the next frame glyph.",
+    "anatomy": {
+      "memory": "Current glyph buffer / text string state",
+      "logic": "Chained OpenType GSUB discretionary ligature rules",
+      "clock": "Each keypress triggering text shaping"
+    },
+    "useCases": "Playable in browsers, Word, or Notepad; inspired the Fontleak CSS side-channel.",
+    "defenses": "Strict CSP blocking untrusted @font-face sources and HarfBuzz shaping budgets.",
+    "labId": "lab4",
+    "links": [
+      {
+        "label": "GitHub Releases (.otf)",
+        "url": "https://github.com/mmulet/font-game-engine/releases/",
+        "type": "repo"
+      },
+      {
+        "label": "Live Demo",
+        "url": "https://www.coderelay.io/fontemon.html#player",
+        "type": "demo"
+      }
+    ]
+  },
+  {
+    "id": "doompdf",
+    "name": "DoomPDF (PDF JS + Form Fields)",
+    "category": "Documents & Fonts",
+    "year": "2025",
+    "yearSort": 2025,
+    "power": "Turing-Complete",
+    "origin": "Intentional PoC",
+    "weirdness": 5,
+    "hook": "Emscripten asm.js port of Doom rendering 6-shade ASCII across stacked PDF text fields.",
+    "summary": "Built by ading2210, DoomPDF compiles C Doom into asm.js inside Chromium PDFium’s embedded JavaScript engine and renders playable frames onto stacked PDF form fields.",
+    "explanation": "PDFium ships a V8 JavaScript runtime for interactive forms. DoomPDF pairs Emscripten asm.js with a grid of PDF text-field rows as a 6-shade monochrome ASCII framebuffer.",
+    "anatomy": {
+      "memory": "PDFium V8 heap + stacked PDF text-field framebuffer",
+      "logic": "Emscripten asm.js compiled C Doom engine",
+      "clock": "PDF JS timer intervals & keystroke events"
+    },
+    "useCases": "Playable Doom inside Chrome’s built-in PDF viewer (12.5 FPS).",
+    "defenses": "Disable PDF JavaScript by default, sandbox PDFium, or flatten PDFs with Dangerzone.",
+    "labId": "lab3",
+    "links": [
+      {
+        "label": "GitHub Repo",
+        "url": "https://github.com/ading2210/doompdf",
+        "type": "repo"
+      },
+      {
+        "label": "Live Demo (doom.pdf)",
+        "url": "https://doompdf.pages.dev/doom.pdf",
+        "type": "demo"
+      }
+    ]
+  },
+  {
+    "id": "linuxpdf",
+    "name": "LinuxPDF (PDF RISC-V Emulator)",
+    "category": "Documents & Fonts",
+    "year": "2025",
+    "yearSort": 2025,
+    "power": "Turing-Complete",
+    "origin": "Intentional PoC",
+    "weirdness": 5,
+    "hook": "TinyEMU RISC-V emulator compiled to asm.js booting Linux inside a single PDF file.",
+    "summary": "Also by ading2210, LinuxPDF boots a real Linux kernel and interactive shell inside a PDF document using PDFium’s embedded JavaScript engine.",
+    "explanation": "Compiles Fabrice Bellard’s TinyEMU RISC-V emulator to asm.js and wires virtual console I/O to PDF text fields.",
+    "anatomy": {
+      "memory": "Emulated RISC-V RAM inside PDFium JS",
+      "logic": "TinyEMU RISC-V CPU emulator in asm.js",
+      "clock": "PDF JS execution loop & keyboard input"
+    },
+    "useCases": "Proof that PDF readers effectively ship an entire OS-capable runtime.",
+    "defenses": "Disable embedded PDF scripting and isolate PDF rendering.",
+    "links": [
+      {
+        "label": "GitHub Repo",
+        "url": "https://github.com/ading2210/linuxpdf",
+        "type": "repo"
+      },
+      {
+        "label": "Live Demo",
+        "url": "https://linux.doompdf.dev/",
+        "type": "demo"
+      }
+    ]
+  },
+  {
+    "id": "pdftris",
+    "name": "PDFtris (Cross-Browser PDF Tetris)",
+    "category": "Documents & Fonts",
+    "year": "2025",
+    "yearSort": 2025,
+    "power": "Turing-Complete",
+    "origin": "Intentional PoC",
+    "weirdness": 4,
+    "hook": "Playable Tetris in a PDF abusing field visibility grids—runs in both Chrome and Firefox.",
+    "summary": "Created by Thomas Rinsma, PDFtris uses toggleable PDF form fields and cross-browser AcroJS to run Tetris in both PDFium and PDF.js.",
+    "explanation": "Uses the minimal AcroJS subset supported across browsers, toggling form-field visibility as pixels.",
+    "anatomy": {
+      "memory": "AcroJS variables + 10×20 toggleable PDF fields",
+      "logic": "Cross-browser PDF JavaScript game loop",
+      "clock": "Timer callbacks & keystroke handlers"
+    },
+    "useCases": "Directly sparked the 2025 wave of PDF games including DoomPDF and LinuxPDF.",
+    "defenses": "Strip or disable AcroJS in untrusted documents.",
+    "links": [
+      {
+        "label": "GitHub Repo",
+        "url": "https://github.com/thomasrinsma/pdftris",
+        "type": "repo"
+      }
+    ]
+  },
+  {
+    "id": "ttdoom",
+    "name": "TTDoom (TrueType Hinting VM)",
+    "category": "Documents & Fonts",
+    "year": "2025",
+    "yearSort": 2025,
+    "power": "Turing-Complete",
+    "origin": "Intentional PoC",
+    "weirdness": 5,
+    "hook": "6,580-byte TrueType font (doom.ttf) running a 3D DDA raycaster purely inside Apple’s 1991 hinting bytecode VM.",
+    "summary": "Built by 4RH1T3CT0R7, TTDoom uses native TrueType instructions (FDEF, CALL, RS, WS, SCFS) and font-variation-settings axes for input—zero WebAssembly.",
+    "explanation": "Repurposes glyph control points as 3D wall columns, computing a DDA raycaster every time the glyph rasterizes.",
+    "anatomy": {
+      "memory": "TrueType integer stack + Storage Area + glyph points",
+      "logic": "Native TrueType bytecode (FDEF, CALL, SCFS, JMPR)",
+      "clock": "Triggered on font-variation-settings updates"
+    },
+    "useCases": "3D raycaster in 6.5 KB of pure font hinting; highlights why Chrome replaced FreeType with Rust Skrifa.",
+    "defenses": "Memory-safe Rust font rasterizers (Skrifa/Fontations) and strict font sandboxes.",
+    "links": [
+      {
+        "label": "GitHub Repo",
+        "url": "https://github.com/4RH1T3CT0R7/ttf-doom",
+        "type": "repo"
+      },
+      {
+        "label": "Live Demo",
+        "url": "https://4rh1t3ct0r7.github.io/ttf-doom/",
+        "type": "demo"
+      }
+    ]
+  },
+  {
+    "id": "fontleak",
+    "name": "Fontleak (CSS + Ligature Side-Channel)",
+    "category": "Documents & Fonts",
+    "year": "2025",
+    "yearSort": 2025,
+    "power": "Finite State",
+    "origin": "Weaponized",
+    "weirdness": 4,
+    "hook": "Exfiltrates page text and secrets using only CSS injection and custom font ligatures—zero JavaScript.",
+    "summary": "Inspired by Fontemon, Dragos Albastroiu’s Fontleak pairs custom OpenType ligatures with CSS layout measurements to leak sensitive text character-by-character.",
+    "explanation": "Ligatures change glyph width only when a secret prefix matches, triggering conditional CSS background-image requests.",
+    "anatomy": {
+      "memory": "Secret DOM text + custom ligature widths",
+      "logic": "OpenType GSUB matching + CSS container/scroll queries",
+      "clock": "Browser layout & font-shaping passes"
+    },
+    "useCases": "Stealing CSRF tokens and private text via CSS-only injection.",
+    "defenses": "Strict Content-Security-Policy (CSP) restricting font-src and style-src.",
+    "labId": "lab4",
+    "links": [
+      {
+        "label": "Technical Write-up",
+        "url": "https://adragos.ro/fontleak/",
+        "type": "paper"
+      }
+    ]
+  },
+  {
+    "id": "llamatttf",
+    "name": "llama.ttf (HarfBuzz WASM Font)",
+    "category": "Documents & Fonts",
+    "year": "2024",
+    "yearSort": 2024,
+    "power": "Turing-Complete",
+    "origin": "Intentional PoC",
+    "weirdness": 5,
+    "hook": "60 MB font file bundling a 15M-parameter TinyStories LLM and inference engine via HarfBuzz’s WebAssembly shaper.",
+    "summary": "Created by Søren Fuglede Jørgensen, llama.ttf embeds llama2.c compiled to WebAssembly inside a font’s Wasm table, letting you chat with your font in plain text editors.",
+    "explanation": "HarfBuzz’s experimental Wasm shaper runs a full transformer forward pass during text shaping and emits generated tokens as glyphs.",
+    "anatomy": {
+      "memory": "15M-parameter weights + Wasm linear memory",
+      "logic": "llama2.c compiled to HarfBuzz Wasm",
+      "clock": "Text-shaping pass on every typed prompt"
+    },
+    "useCases": "Chatting with an AI inside gedit or GIMP; sparked debate over Wasm-in-fonts security.",
+    "defenses": "Keep HarfBuzz Wasm shaping disabled by default; use fuel-limited Rust wasmi.",
+    "links": [
+      {
+        "label": "GitHub Repo",
+        "url": "https://github.com/fuglede/llama.ttf",
+        "type": "repo"
+      }
+    ]
+  },
+  {
+    "id": "ts-doom",
+    "name": "Doom in TypeScript Types",
+    "category": "Games & Esoterica",
+    "year": "2025",
+    "yearSort": 2025,
+    "power": "Turing-Complete",
+    "origin": "Intentional PoC",
+    "weirdness": 5,
+    "hook": "A complete WebAssembly runtime inside TypeScript’s static type checker that ran Doom after 177 TB of type instantiations.",
+    "summary": "Implements a type-level GC, L1 cache, and binary strings purely inside tsc (zero JS execution) to render playable Doom frames.",
+    "explanation": "TypeScript conditional types, template literals, and recursive tuples form a full functional language evaluated at compile time.",
+    "anatomy": {
+      "memory": "Type-level L1 cache, GC, and tuple strings in tsc",
+      "logic": "Conditional types & recursive template-literal evaluation",
+      "clock": "TypeScript compiler type-checking pass"
+    },
+    "useCases": "177 TB of type instantiations rendering Doom frames at compile time.",
+    "defenses": "Built-in TypeScript recursion depth caps and type-instantiation budgets.",
+    "links": [
+      {
+        "label": "GitHub Repo",
+        "url": "https://github.com/dimitropoulos/typescript-types-doom",
+        "type": "repo"
+      }
+    ]
+  },
+  {
+    "id": "movfuscator",
+    "name": "M/o/Vfuscator (x86 MOV Turing-Complete)",
+    "category": "Binaries & Hardware",
+    "year": "2015",
+    "yearSort": 2015,
+    "power": "Turing-Complete",
+    "origin": "Intentional PoC",
+    "weirdness": 5,
+    "hook": "Compiles entire C programs—including floating point and Doom—using exclusively the x86 MOV instruction.",
+    "summary": "Built by Christopher Domas, M/o/Vfuscator compiles C with zero branches and zero ALU ops, replacing arithmetic with 2D lookup tables indexed via MOV.",
+    "explanation": "Arithmetic becomes indexed table lookups while control flow conditionally writes to real memory or a dummy scratch address.",
+    "anatomy": {
+      "memory": "Precomputed 2D lookup tables + real/dummy write targets",
+      "logic": "Indexed MOV loads/stores (zero add/cmp/jmp ops)",
+      "clock": "Linear execution over MOV instructions"
+    },
+    "useCases": "REcon/DEF CON 2015 demo compiling playable Doom into pure MOV instructions.",
+    "defenses": "Analyzed via symbolic execution and de-virtualization.",
+    "links": [
+      {
+        "label": "GitHub Repo",
+        "url": "https://github.com/xoreaxeaxeax/movfuscator",
+        "type": "repo"
+      }
+    ]
+  },
+  {
+    "id": "excel-cpu",
+    "name": "Excel 16-bit CPU (Zero VBA)",
+    "category": "Games & Esoterica",
+    "year": "2024",
+    "yearSort": 2024,
+    "power": "Turing-Complete",
+    "origin": "Intentional PoC",
+    "weirdness": 5,
+    "hook": "Full 16-bit CPU with 16 registers, 128 KB RAM, 128×128 display, and custom assembler—zero VBA macros.",
+    "summary": "Built purely out of standard Excel spreadsheet formulas and Iterative Calculation, executing custom assembly programs right inside spreadsheet cells.",
+    "explanation": "Enabling Iterative Calculation turns circular formula references into clocked flip-flops and registers.",
+    "anatomy": {
+      "memory": "128 KB RAM + 16 registers + conditional-formatting display",
+      "logic": "Pure Excel formulas (IF, BITAND, BITXOR, INDEX)",
+      "clock": "Excel Iterative Calculation ticks"
+    },
+    "useCases": "Running custom Excel-ASM16 programs inside macro-free .xlsx files.",
+    "defenses": "Disable iterative calculation and external data connections on untrusted spreadsheets.",
+    "links": []
+  },
+  {
+    "id": "mitra",
+    "name": "Mitra & AES-GCM Crypto-Polyglots",
+    "category": "Documents & Fonts",
+    "year": "2020–2022",
+    "yearSort": 2022,
+    "power": "Parser Differential",
+    "origin": "Intentional PoC",
+    "weirdness": 5,
+    "hook": "Automated generator of Stacks, Cavities, Parasites, Zippers, and dual-key AES-GCM ambiguous ciphertexts.",
+    "summary": "Ange Albertini’s Mitra models file formats by start constraints and wrappers to automatically build PNG+PDF+ZIP polyglots and single AES-GCM ciphertexts that decrypt validly under two keys.",
+    "explanation": "Solving one linear equation in GF(2^128) for a 16-byte GHASH fixup block forces one ciphertext and tag to verify cleanly for both a decoy and a secret file.",
+    "anatomy": {
+      "memory": "Disjoint byte ranges + 16-byte GHASH fixup block",
+      "logic": "Mitra layouts + GF(2^128) linear algebra",
+      "clock": "Chosen by viewer extension or decryption key"
+    },
+    "useCases": "Bypassing magic-byte scanners; USENIX Security 2022; Invisible Salamanders.",
+    "defenses": "Re-encode uploaded media; use Key-Committing AEAD (prepend 256 zero bits).",
+    "labId": "lab3",
+    "links": [
+      {
+        "label": "GitHub Repo",
+        "url": "https://github.com/corkami/mitra",
+        "type": "repo"
+      }
+    ]
+  },
+  {
+    "id": "dwarf",
+    "name": "DWARF .eh_frame Exception VM (Dwarfscript)",
+    "category": "Binaries & Hardware",
+    "year": "2011",
+    "yearSort": 2011,
+    "power": "Turing-Complete",
+    "origin": "Weaponized",
+    "weirdness": 5,
+    "hook": "An RPN stack VM hiding inside C++ exception-unwinding tables—even in fully stripped binaries.",
+    "summary": "GCC C++ binaries embed DWARF Call Frame Information bytecode to restore registers during exceptions; its DW_OP_* stack VM can read arbitrary memory and branch.",
+    "explanation": "Oakley & Bratus showed DWARF metadata can host stealthy \"Dwarfscript\" backdoors executing during exception unwinding.",
+    "anatomy": {
+      "memory": "DWARF expression stack + arbitrary memory reads",
+      "logic": "DW_OP_* arithmetic, dereference, and branch ops",
+      "clock": "Triggered whenever a C++ exception unwinds"
+    },
+    "useCases": "WOOT 2011 \"Exploiting the Hard-Working DWARF\".",
+    "defenses": "Replace DWARF unwinding with non-Turing-complete tables like Linux ORC or SFrame.",
+    "links": []
+  },
+  {
+    "id": "elf-ld",
+    "name": "ELF Dynamic Linker (ld.so Relocations)",
+    "category": "Binaries & Hardware",
+    "year": "2013",
+    "yearSort": 2013,
+    "power": "Turing-Complete",
+    "origin": "Accidental",
+    "weirdness": 4,
+    "hook": "Load-time mov/add/jnz machine that executes a full program before main() even begins.",
+    "summary": "Chaining standard ELF relocation records (R_X86_64_COPY, 64, RELATIVE) with GNU IFUNC behavior turns passive dynamic-linker metadata into a load-time CPU.",
+    "explanation": "Before a program’s first instruction runs, ld.so walks relocation tables to patch symbol addresses, computing arbitrary functions at load time.",
+    "anatomy": {
+      "memory": "Writable GOT/data segments patched during load",
+      "logic": "ELF relocation types + IFUNC",
+      "clock": "Sequential relocation processing in ld.so"
+    },
+    "useCases": "WOOT 2013 \"Weird Machines in ELF\".",
+    "defenses": "Full RELRO (read-only relocations), static linking, binary verification.",
+    "links": []
+  },
+  {
+    "id": "mmu-pagefault",
+    "name": "x86 Page-Fault Weird Machine (MMU)",
+    "category": "Binaries & Hardware",
+    "year": "2013",
+    "yearSort": 2013,
+    "power": "Turing-Complete",
+    "origin": "Intentional PoC",
+    "weirdness": 5,
+    "hook": "Instruction-less subtract-and-branch computation driven solely by x86 page faults and double faults (0 CPU instructions fetched).",
+    "summary": "Bangert, Bratus, Shapiro & Smith crafted x86 page tables, IDT, and split TSS structures so the MMU hardware itself executes a universal computer.",
+    "explanation": "Splitting tables across page boundaries turns hardware fault-handling silicon into a Turing-complete machine.",
+    "anatomy": {
+      "memory": "x86 Page Tables, IDT, and split TSS structures",
+      "logic": "Hardware fault-dispatch and stack-push side effects",
+      "clock": "Continuous cascade of page faults and double faults"
+    },
+    "useCases": "USENIX WOOT ’13 landmark proof that computation exists below the CPU instruction set.",
+    "defenses": "Strict kernel/hypervisor isolation of page tables (SMEP, SMAP, EPT).",
+    "links": []
+  },
+  {
+    "id": "flexo",
+    "name": "Flexo Microarchitectural Weird Machines (µWMs)",
+    "category": "Binaries & Hardware",
+    "year": "2024",
+    "yearSort": 2024,
+    "power": "Turing-Complete",
+    "origin": "Intentional PoC",
+    "weirdness": 5,
+    "hook": "USENIX Security ’24 compiler turning C/C++ (SHA-1, AES) into boolean gates executed purely via CPU speculation and L1/L2 cache states.",
+    "summary": "Flexo compiles C functions into logic gates where bits never exist in architectural registers or RAM—only as cached vs. flushed dummy addresses.",
+    "explanation": "Wires speculative cache hits/misses into boolean gates that vanish if you single-step in a debugger.",
+    "anatomy": {
+      "memory": "Cached vs. flushed dummy addresses in L1/L2 cache",
+      "logic": "Speculative transient execution timing gates",
+      "clock": "Branch-misprediction & Flush+Reload cycles"
+    },
+    "useCases": "USENIX Security 2024 stealthy computation invisible to architectural debuggers.",
+    "defenses": "Hardware speculation barriers, constant-time crypto, cache partitioning.",
+    "links": []
+  },
+  {
+    "id": "rarvm",
+    "name": "RarVM (RAR3/RAR4 Archive VM)",
+    "category": "Documents & Fonts",
+    "year": "2002",
+    "yearSort": 2002,
+    "power": "Turing-Complete",
+    "origin": "Accidental",
+    "weirdness": 5,
+    "hook": "An 8-register, 64 KB x86-like archive preprocessor VM hiding inside .rar files.",
+    "summary": "RAR3 and RAR4 archives embed a sandboxed 32-bit register VM to run custom reversible compression filters—forcing AV scanners to emulate a CPU.",
+    "explanation": "Highlighted by Tavis Ormandy as a massive attack surface; arbitrary RarVM programs were removed in RAR5.",
+    "anatomy": {
+      "memory": "64 KB dedicated VM RAM + stack + 8 registers",
+      "logic": "x86-like arithmetic, bitwise, branch, and call opcodes",
+      "clock": "Executed automatically during archive extraction"
+    },
+    "useCases": "Antivirus evasion & unpacker exploits; prompted RAR5 to drop arbitrary VM filters.",
+    "defenses": "Amputate unneeded VMs at the spec level (RAR5) and isolate unpackers.",
+    "links": []
+  },
+  {
+    "id": "tiff",
+    "name": "TIFF Pointer Graph & Codec Kitchen Sink",
+    "category": "Images & Media",
+    "year": "1986–Present",
+    "yearSort": 1986,
+    "power": "Parser Differential",
+    "origin": "Weaponized",
+    "weirdness": 4,
+    "hook": "Arbitrary offset cycles, contradictory metadata tags, and 30+ legacy codecs.",
+    "summary": "TIFF stores metadata in random-access Image File Directories (IFDs) with arbitrary offsets, allowing circular pointer loops and heap overflows across decades of libtiff CVEs.",
+    "explanation": "Random-access offset tables and mismatched dimensions repeatedly trigger memory corruption in C parsers.",
+    "anatomy": {
+      "memory": "Random-access file offsets & heap buffers",
+      "logic": "IFD tag tables + 30+ legacy codecs (LZW, Fax, JBIG)",
+      "clock": "Pointer-chasing IFD traversal"
+    },
+    "useCases": "Original iOS JailbreakMe, decades of libtiff RCEs.",
+    "defenses": "Loop detection on IFD chains, stripping exotic codecs, Rust decoders, CDR flattening.",
+    "links": []
+  },
+  {
+    "id": "jxl",
+    "name": "JPEG XL Meta-Adaptive (MA) Trees",
+    "category": "Images & Media",
+    "year": "2021–2026",
+    "yearSort": 2026,
+    "power": "Bounded / Unrolled",
+    "origin": "Accidental",
+    "weirdness": 4,
+    "hook": "61-byte cellular automata & a 2026 self-hashing SHA-256 processor inside a standard .jxl image.",
+    "summary": "JPEG XL lossless Modular mode embeds per-pixel decision trees that branch on neighboring pixels, enabling Rule 110, fractals, and finite SHA-256 circuits with zero-bit residuals.",
+    "explanation": "As the decoder scans pixels, it walks a binary decision tree testing coordinates and neighbors, turning the tree into a finite raster processor.",
+    "anatomy": {
+      "memory": "Previously decoded pixels + extra state channels",
+      "logic": "MA decision-tree threshold branches & predictors",
+      "clock": "Raster-order scan (bounded by 1024×1024 groups)"
+    },
+    "useCases": "Jon Sneyers’s 61-byte cellular automata; IRIS C2’s Sept 2026 SHA-256 JPEG XL image.",
+    "defenses": "Fixed 1024×1024 group limits guarantee termination; Rust decoders prevent escape.",
+    "links": []
+  },
+  {
+    "id": "heic",
+    "name": "HEIC / HEVC Motion-Compensation Circuits",
+    "category": "Images & Media",
+    "year": "2026",
+    "yearSort": 2026,
+    "power": "Bounded / Unrolled",
+    "origin": "Accidental",
+    "weirdness": 4,
+    "hook": "A 564-frame standards-conforming photo sequence that computes its own SHA-256 digest.",
+    "summary": "HEIC/HEVC sequences chain intra/inter prediction modes, motion vectors, and residuals across reference frames to evaluate finite circuits inside Apple’s ImageIO decoder.",
+    "explanation": "Reference frames act as multi-frame RAM while motion vectors route and blend blocks.",
+    "anatomy": {
+      "memory": "Decoded Picture Buffer (DPB) reference frames",
+      "logic": "Prediction modes, motion vectors, and residual math",
+      "clock": "Sequential frame & CTU decoding"
+    },
+    "useCases": "IRIS C2’s September 2026 564-frame HEIC image sequence computing SHA-256.",
+    "defenses": "Sandboxed media decoders, bounded frame counts, re-encoding untrusted uploads.",
+    "links": []
+  },
+  {
+    "id": "html-css",
+    "name": "HTML + CSS Rule 110 (Zero JS)",
+    "category": "Games & Esoterica",
+    "year": "2011",
+    "yearSort": 2011,
+    "power": "Turing-Complete",
+    "origin": "Accidental",
+    "weirdness": 4,
+    "hook": "Checkboxes (:checked) as 1-bit RAM, sibling combinators (+, ~) as boolean gates, and blind stacked <label> clicks as the clock.",
+    "summary": "Eli Fox-Epstein’s 2011 proof-of-concept showed declarative HTML5 + CSS3 paired with a mindless external clock pulse computes Rule 110 with zero JavaScript.",
+    "explanation": "CSS evaluates boolean logic and exposes only the stacked <label> whose target bit must flip next.",
+    "anatomy": {
+      "memory": "Hidden checkboxes (:checked = 1)",
+      "logic": "Sibling combinators (+, ~) and :not()",
+      "clock": "Blind Tab+Space or stacked <label> clicks"
+    },
+    "useCases": "Classic LangSec/CSS proof; extended to double-buffered pure-CSS Game of Life.",
+    "defenses": "Sanitize untrusted CSS/HTML in email clients and web apps.",
+    "labId": "lab2",
+    "links": []
+  },
+  {
+    "id": "pptx",
+    "name": "PPTXTM (Single-Slide MS PowerPoint)",
+    "category": "Games & Esoterica",
+    "year": "2017",
+    "yearSort": 2017,
+    "power": "Turing-Complete",
+    "origin": "Intentional PoC",
+    "weirdness": 5,
+    "hook": "Working Turing machine on 1 PowerPoint slide using ~700 AutoShapes and 1,669 On-Click animations (zero VBA).",
+    "summary": "Tom Wildenhain proved PowerPoint is Turing-complete on a single slide without macros; deleting specific shapes programs the transition table.",
+    "explanation": "Blindly clicking highlighted regions advances the On-Click animation state machine until it halts.",
+    "anatomy": {
+      "memory": "Visible/hidden AutoShapes representing tape & state",
+      "logic": "1,669 On-Click animation triggers & shape overlays",
+      "clock": "User mouse clicks on highlighted regions"
+    },
+    "useCases": "SIGBOVIK 2017 PPTXTM paper.",
+    "defenses": "Reminder that even \"macro-free\" Office files contain rich interactive state machines.",
+    "links": [
+      {
+        "label": "GitHub Repo",
+        "url": "https://github.com/tomwildenhain/PPTXTM",
+        "type": "repo"
+      }
+    ]
+  },
+  {
+    "id": "mtg",
+    "name": "Magic: The Gathering Turing Machine",
+    "category": "Games & Esoterica",
+    "year": "2019",
+    "yearSort": 2019,
+    "power": "Turing-Complete",
+    "origin": "Accidental",
+    "weirdness": 5,
+    "hook": "Tournament-legal cardboard board state where all moves are forced and triggered abilities simulate a universal Turing machine.",
+    "summary": "Churchill, Biderman & Herrick constructed a legal Magic board state with zero player choices whose triggered abilities simulate a universal Turing machine.",
+    "explanation": "Creature tokens with +1/+1 counters encode the tape while mandatory triggered abilities execute transitions.",
+    "anatomy": {
+      "memory": "Creature tokens, colors, and +1/+1 counters",
+      "logic": "Mandatory triggered abilities & replacement effects",
+      "clock": "Forced turn progression with zero player decisions"
+    },
+    "useCases": "2019 arXiv paper proving Magic outcomes are formally undecidable.",
+    "defenses": "Proof that any sufficiently rich rulebook eventually invents a computer.",
+    "links": []
+  },
+  {
+    "id": "pickle",
+    "name": "Python pickle Stack Bytecode VM",
+    "category": "Binaries & Hardware",
+    "year": "1995–Present",
+    "yearSort": 1995,
+    "power": "Turing-Complete",
+    "origin": "Weaponized",
+    "weirdness": 4,
+    "hook": "Looks like a harmless data-saving format—is actually a stack-based bytecode deserialization VM.",
+    "summary": "A .pkl file is a stream of opcodes for a stack VM (pickletools) that constructs objects, memoizes references, and invokes arbitrary Python callables on load.",
+    "explanation": "The REDUCE opcode lets a pickle file call any importable function, making unpickling equivalent to arbitrary code execution.",
+    "anatomy": {
+      "memory": "Pickle value stack + memoization dictionary",
+      "logic": "60+ stack opcodes (MARK, REDUCE, GLOBAL, BUILD)",
+      "clock": "Sequential opcode execution inside pickle.loads()"
+    },
+    "useCases": "ML model supply-chain attacks (malicious PyTorch .pt/.pkl checkpoints).",
+    "defenses": "Never unpickle untrusted data; use safetensors, JSON, or Protobuf.",
+    "links": []
+  },
+  {
+    "id": "wireworld",
+    "name": "Wireworld Pixel Computer",
+    "category": "Games & Esoterica",
+    "year": "1987 / 2004",
+    "yearSort": 1987,
+    "power": "Turing-Complete",
+    "origin": "Intentional PoC",
+    "weirdness": 4,
+    "hook": "4-state cellular automaton where drawn pixel geometries form diodes, XOR/NAND gates, and a prime-calculating CPU.",
+    "summary": "Brian Silverman’s 1987 Wireworld proves a 4-line local pixel rule with zero instructions in the file can simulate full digital electronics.",
+    "explanation": "Every pixel updates based solely on its 8 neighbors (Empty, Conductor, Electron Head, Electron Tail).",
+    "anatomy": {
+      "memory": "2D 4-state pixel grid",
+      "logic": "4-line local 8-neighbor transition rule",
+      "clock": "Synchronous parallel frame ticks"
+    },
+    "useCases": "Quinapalus Wireworld prime-number computer (2004).",
+    "defenses": "Keep production image formats strictly forward-only without feedback loops.",
+    "links": []
+  },
+  {
+    "id": "farbfeld",
+    "name": "Farbfeld (Anti-Weird-Machine Format)",
+    "category": "Anti-Weird Formats",
+    "year": "2014",
+    "yearSort": 2014,
+    "power": "Zero Weirdness",
+    "origin": "Defensive",
+    "weirdness": 1,
+    "hook": "Strictly canonical, bijective image format: 8-byte magic, width, height, and raw 16-bit RGBA—~20 lines of C.",
+    "summary": "Created by suckless.org, Farbfeld is the strict LangSec opposite of JBIG2: zero flags, zero pointers, zero comment chunks, and an exact file-size equation.",
+    "explanation": "Every valid byte sequence maps to exactly one image, eliminating fuzzy reading and parser differentials.",
+    "anatomy": {
+      "memory": "Constant O(1) streaming buffer",
+      "logic": "None — straight-line pixel copy",
+      "clock": "Single left-to-right pass"
+    },
+    "useCases": "Reference gold standard in LangSec for zero-ambiguity binary image design.",
+    "defenses": "Pairs with external compression (zstd/gzip) when smaller files are needed.",
+    "links": []
+  },
+  {
+    "id": "wuffs",
+    "name": "Wuffs (Formally Verified Decoders)",
+    "category": "Anti-Weird Formats",
+    "year": "2018–Present",
+    "yearSort": 2018,
+    "power": "Zero Weirdness",
+    "origin": "Defensive",
+    "weirdness": 1,
+    "hook": "Google’s \"Wrangling Untrusted File Formats Safely\": compiles PNG, GIF, and JPEG decoders with compile-time proofs of zero overflows.",
+    "summary": "A memory-safe language that mathematically proves zero buffer overflows, integer overflows, or out-of-bounds reads at compile time.",
+    "explanation": "Transpiles to fast C libraries used inside Chromium and Skia, preventing memory-corruption escapes.",
+    "anatomy": {
+      "memory": "Statically bounds-checked slices",
+      "logic": "Compile-time arithmetic & bounds proof checker",
+      "clock": "Bounded, deterministic decoding"
+    },
+    "useCases": "Production image decoding in Chromium, Skia, and Google services.",
+    "defenses": "Eliminates the memory-corruption breakout step that turns format quirks into RCE.",
+    "links": [
+      {
+        "label": "GitHub Repo",
+        "url": "https://github.com/google/wuffs",
+        "type": "repo"
+      }
+    ]
+  },
+  {
+    "id": "dangerzone",
+    "name": "Dangerzone CDR (Pixel Flattening)",
+    "category": "Anti-Weird Formats",
+    "year": "2020–Present",
+    "yearSort": 2020,
+    "power": "Zero Weirdness",
+    "origin": "Defensive",
+    "weirdness": 1,
+    "hook": "Opens untrusted PDFs/Office docs in throwaway containers, renders to dumb pixels, and rebuilds a clean PDF.",
+    "summary": "Freedom of the Press Foundation’s Dangerzone applies Content Disarm & Reconstruction (CDR) to incinerate JBIG2 streams, font bytecode, and embedded JS.",
+    "explanation": "By converting documents to raw pixels inside a network-less container and running OCR, zero original format structures survive.",
+    "anatomy": {
+      "memory": "Ephemeral network-less container",
+      "logic": "Pixel rasterization + clean PDF reconstruction",
+      "clock": "Single-pass sanitization"
+    },
+    "useCases": "Used by journalists and security teams worldwide to open high-risk leaks safely.",
+    "defenses": "Stops zero-day weird machines even before a vulnerability is discovered.",
+    "links": [
+      {
+        "label": "GitHub Repo",
+        "url": "https://github.com/freedomofpress/dangerzone",
+        "type": "repo"
+      }
+    ]
+  },
+  {
+    "id": "ebpf",
+    "name": "Linux eBPF Verifier (Refusing Turing Completeness)",
+    "category": "Anti-Weird Formats",
+    "year": "2014–Present",
+    "yearSort": 2014,
+    "power": "Zero Weirdness",
+    "origin": "Defensive",
+    "weirdness": 1,
+    "hook": "Statically walks every execution path to mathematically prove memory safety and guaranteed termination before running kernel bytecode.",
+    "summary": "Before the Linux kernel executes eBPF bytecode, its static verifier proves no out-of-bounds memory access or unbounded loops can occur.",
+    "explanation": "Demonstrates that you can only statically verify untrusted code by intentionally sacrificing Turing completeness at the spec level.",
+    "anatomy": {
+      "memory": "Verified kernel stack & map bounds",
+      "logic": "Static DAG path & register-state verifier",
+      "clock": "Guaranteed bounded termination"
+    },
+    "useCases": "Safe in-kernel networking, observability, and security filtering across Linux.",
+    "defenses": "Prevents weird-machine loops and memory escapes before execution begins.",
+    "links": []
+  }
+]
