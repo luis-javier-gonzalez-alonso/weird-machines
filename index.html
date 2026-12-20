@@ -93,7 +93,7 @@
             <h2 class="section-title">The Weird Machines Catalog</h2>
             <p class="section-sub">Filter 54 weird machines by category, computational power, or origin. Select any card for mechanics, references, labs, and deep-dive pages.</p>
           </div>
-          <button id="btnOpenAddModal" class="btn btn-primary">+ Add Custom Specimen</button>
+          <button id="btnOpenAddModal" class="btn btn-primary">+ Contribute a Weird Machine</button>
         </div>
 
         <div class="filter-bar">
@@ -303,20 +303,23 @@
   </div>
 
   <!-- =========================================================================
-       ADD CUSTOM SPECIMEN MODAL
+       CONTRIBUTE A WEIRD MACHINE MODAL (OPENS PRE-FILLED GITHUB ISSUE)
        ========================================================================= -->
   <div class="modal-backdrop" id="addModal">
     <div class="modal" role="dialog" aria-modal="true">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h2 style="font-size:1.25rem; font-weight:900;">+ Add Custom Specimen</h2>
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px;">
+        <div>
+          <h2 style="font-size:1.25rem; font-weight:900;">Contribute a Weird Machine</h2>
+          <p style="font-size:0.83rem; color:var(--ink-muted); margin-top:3px;">Share the core mechanism and primary sources. Submitting opens a pre-filled GitHub Issue for review and publication.</p>
+        </div>
         <button id="btnCloseAddModal" class="btn btn-sm">✕ Close</button>
       </div>
+      <div id="contribRepoNotice" class="callout" style="display:none; margin:0; font-size:0.8rem;">
+        <strong>Repository URL not configured yet:</strong> set <code>GITHUB_REPO</code> in <code>src/config.js</code> (or deploy on GitHub Pages) to open GitHub Issues directly. You can still copy the formatted issue Markdown below.
+      </div>
       <form id="addSpecimenForm" style="display:flex; flex-direction:column; gap:10px;">
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-          <input id="fName" class="input" required placeholder="Specimen Name" />
-          <input id="fYear" class="input" required placeholder="Year (e.g., 2026)" />
-        </div>
-        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px;">
+        <div style="display:grid; grid-template-columns:1.4fr 1fr 0.7fr; gap:10px;">
+          <input id="fName" class="input" required placeholder="Machine Name (e.g., PostScript VM)" />
           <select id="fCategory" class="select">
             <option value="Libc / Format Strings">Libc / Format Strings</option>
             <option value="Images & Media">Images &amp; Media</option>
@@ -326,31 +329,14 @@
             <option value="Games & Esoterica">Games &amp; Esoterica</option>
             <option value="Anti-Weird Formats">Anti-Weird Formats</option>
           </select>
-          <select id="fPower" class="select">
-            <option value="Turing-Complete">Turing-Complete</option>
-            <option value="Bounded / Unrolled">Bounded / Unrolled</option>
-            <option value="Finite State">Finite State</option>
-            <option value="Parser Differential">Parser Differential</option>
-            <option value="Zero Weirdness">Zero Weirdness</option>
-          </select>
-          <select id="fOrigin" class="select">
-            <option value="Accidental">Accidental</option>
-            <option value="Weaponized">Weaponized</option>
-            <option value="Intentional PoC">Intentional PoC</option>
-            <option value="Defensive">Defensive</option>
-          </select>
+          <input id="fYear" class="input" placeholder="Year (optional)" />
         </div>
-        <input id="fHook" class="input" required placeholder="Witty 1-line tagline" />
-        <textarea id="fSummary" class="input" rows="2" required placeholder="Short description..."></textarea>
-        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
-          <input id="fMem" class="input" required placeholder="Memory / State" />
-          <input id="fLogic" class="input" required placeholder="Logic / Ops" />
-          <input id="fClock" class="input" required placeholder="Clock / Execution" />
-        </div>
-        <input id="fDefenses" class="input" required placeholder="How defenders tame it" />
-        <input id="fUrl" class="input" type="url" placeholder="Reference URL (optional)" />
-        <div style="display:flex; justify-content:flex-end; margin-top:6px;">
-          <button type="submit" class="btn btn-primary">Save to Local Atlas</button>
+        <textarea id="fSummary" class="input" rows="3" required placeholder="What makes it a weird machine? Describe the core trick, state/logic mechanism, or relevant CVE..."></textarea>
+        <textarea id="fReferences" class="input mono" rows="3" required placeholder="Primary source URLs (one per line: papers, CVE advisories, repos, specs, or author write-ups)"></textarea>
+        <input id="fLabIdea" class="input" placeholder="Optional idea for a browser lab or deep-dive diagram" />
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:4px;">
+          <button id="btnCopyContribMd" type="button" class="btn btn-sm">Copy Markdown</button>
+          <button type="submit" class="btn btn-primary">Open GitHub Issue ↗</button>
         </div>
       </form>
     </div>

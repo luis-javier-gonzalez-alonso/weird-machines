@@ -1,6 +1,8 @@
 import { CATEGORIES } from '../data/categories.js';
-import { addCustomSpecimen, getSpecimenById, getSpecimens } from '../state/specimensStore.js';
+import { getSpecimenById, getSpecimens } from '../state/specimensStore.js';
+import { buildSubmissionIssueUrl, buildSubmissionMarkdown, getGitHubRepo } from '../config.js';
 import { hasLabForSpecimen, mountLabForSpecimen } from '../labs/registry.js';
+import { copyText } from '../utils/clipboard.js';
 import { escapeHtml } from '../utils/html.js';
 import { showToast } from '../utils/toast.js';
 
@@ -269,7 +271,27 @@ export function initCatalog() {
   });
   document.getElementById('mOpenLabTab').addEventListener('click', () => setModalTab('lab'));
 
-  document.getElementById('btnOpenAddModal').addEventListener('click', () => addModal.classList.add('open'));
+  const repoNotice = document.getElementById('contribRepoNotice');
+  const copyMdBtn = document.getElementById('btnCopyContribMd');
+
+  function readContribForm() {
+    return {
+      name: document.getElementById('fName').value.trim(),
+      category: document.getElementById('fCategory').value,
+      year: document.getElementById('fYear').value.trim(),
+      summary: document.getElementById('fSummary').value.trim(),
+      references: document.getElementById('fReferences').value.trim(),
+      labIdea: document.getElementById('fLabIdea').value.trim(),
+    };
+  }
+
+  document.getElementById('btnOpenAddModal').addEventListener('click', () => {
+    const repo = getGitHubRepo();
+    if (repoNotice) {
+      repoNotice.style.display = repo ? 'none' : 'block';
+    }
+    addModal.classList.add('open');
+  });
   document.getElementById('btnCloseAddModal').addEventListener('click', () => addModal.classList.remove('open'));
   addModal.addEventListener('click', (e) => {
     if (e.target === addModal) addModal.classList.remove('open');
@@ -282,39 +304,27 @@ export function initCatalog() {
     }
   });
 
+  if (copyMdBtn) {
+    copyMdBtn.addEventListener('click', () => {
+      const form = document.getElementById('addSpecimenForm');
+      if (!form.reportValidity()) return;
+      copyText(buildSubmissionMarkdown(readContribForm()), 'Copied issue Markdown!');
+    });
+  }
+
   document.getElementById('addSpecimenForm').addEventListener('submit', (e) => {
     e.preventDefault();
-    const year = document.getElementById('fYear').value.trim();
-    const url = document.getElementById('fUrl').value.trim();
-    const newSpecimen = {
-      id: 'custom-' + Date.now(),
-      name: document.getElementById('fName').value.trim(),
-      category: document.getElementById('fCategory').value,
-      year,
-      yearSort: parseInt(year, 10) || 2026,
-      power: document.getElementById('fPower').value,
-      origin: document.getElementById('fOrigin').value,
-      weirdness: 4,
-      hook: document.getElementById('fHook').value.trim(),
-      summary: document.getElementById('fSummary').value.trim(),
-      explanation: document.getElementById('fSummary').value.trim(),
-      anatomy: {
-        memory: document.getElementById('fMem').value.trim(),
-        logic: document.getElementById('fLogic').value.trim(),
-        clock: document.getElementById('fClock').value.trim(),
-      },
-      useCases: 'User-contributed specimen.',
-      defenses: document.getElementById('fDefenses').value.trim(),
-      bibliography: url
-        ? [{ title: 'User Reference', authors: 'Contributor', year, venue: 'Web', url, type: 'article' }]
-        : [],
-      links: url ? [{ label: 'Reference', url, type: 'article' }] : [],
-    };
-
-    addCustomSpecimen(newSpecimen);
+    const payload = readContribForm();
+    const issueUrl = buildSubmissionIssueUrl(payload);
+    if (!issueUrl) {
+      copyText(buildSubmissionMarkdown(payload), 'Copied Markdown — set GITHUB_REPO in src/config.js to open GitHub directly.');
+      if (repoNotice) repoNotice.style.display = 'block';
+      return;
+    }
+    window.open(issueUrl, '_blank', 'noopener,noreferrer');
     addModal.classList.remove('open');
     e.target.reset();
-    showToast(`Added "${newSpecimen.name}"!`);
+    showToast('Opened pre-filled GitHub Issue!');
   });
 
   function renderAll() {

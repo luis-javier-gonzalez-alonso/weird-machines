@@ -1,0 +1,70 @@
+name: Submit a Weird Machine
+description: Suggest a new weird machine (or anti-weird defense) for The Weird Machines Atlas.
+title: "[Specimen] "
+labels: ["specimen-submission"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for contributing to **The Weird Machines Atlas**. Provide the basic mechanism and at least one primary reference (paper, CVE advisory, specification, repository, or author write-up). Once a maintainer approves this issue, an automated workflow verifies the sources, formats the entry, builds any deep-dive chapter, and opens a pull request for review.
+
+  - type: input
+    id: name
+    attributes:
+      label: Machine Name
+      description: Short canonical name of the weird machine, exploit class, format, or defense.
+      placeholder: e.g., PostScript / Ghostscript -dSAFER Escape
+    validations:
+      required: true
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - Libc / Format Strings
+        - Images & Media
+        - Documents & Fonts
+        - Binaries & Hardware
+        - Protocols & Compilers
+        - Games & Esoterica
+        - Anti-Weird Formats
+    validations:
+      required: true
+
+  - type: input
+    id: year
+    attributes:
+      label: Year / Era
+      description: Year of first disclosure, publication, or release (if known).
+      placeholder: e.g., 2024 or 1994 / 2003
+    validations:
+      required: false
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What makes it a weird machine?
+      description: Briefly explain the host substrate, what holds state, what performs logic, or the relevant CVE/exploit mechanism.
+      placeholder: Describe the core trick, parser differential, or computational primitive...
+    validations:
+      required: true
+
+  - type: textarea
+    id: references
+    attributes:
+      label: Primary References / Links
+      description: Provide at least one direct URL to a primary source (paper, DOI, arXiv, NVD/CVE advisory, official spec, GitHub repo, or author write-up). One URL per line.
+      placeholder: |
+        https://arxiv.org/abs/...
+        https://github.com/...
+    validations:
+      required: true
+
+  - type: textarea
+    id: lab_idea
+    attributes:
+      label: Interactive Lab or Deep-Dive Idea (Optional)
+      description: If this specimen would benefit from a browser visualizer or step-by-step simulator, describe what it should show.
+    validations:
+      required: false

@@ -1,39 +1,29 @@
 # Contributing to The Weird Machines Atlas
 
-Contributions of new specimens, interactive labs, references, and hardening notes are welcome!
+Contributions of new weird machines, anti-weird defenses, labs, and corrections are welcome.
 
-## Adding a Specimen
+## Option 1: Submit via the Site or GitHub Issue (Recommended)
 
-Add a new entry to `data/specimens.json` following this schema:
+1. Click **+ Contribute a Weird Machine** on the website (or open a new issue using the **Submit a Weird Machine** template on GitHub).
+2. Provide the machine name, category, core mechanism, and at least one primary reference URL (paper, CVE advisory, specification, repository, or author write-up).
+3. A maintainer reviews the submission and applies the `approve-agent` label.
+4. The GitHub Actions workflow (`.github/workflows/process-specimen-submission.yml`) runs Gemini CLI using the repository's `AGENTS.md` rules and `.agents/skills/` workflows to fact-check the claims, verify bibliography URLs, add the entry (and a deep-dive page if high priority), run all validators, and open a pull request for review.
 
-```json
-{
-  "id": "unique-slug",
-  "name": "Specimen Name",
-  "category": "Libc / Format Strings | Images & Media | Documents & Fonts | Binaries & Hardware | Protocols & Compilers | Games & Esoterica | Anti-Weird Formats",
-  "year": "2026",
-  "yearSort": 2026,
-  "power": "Turing-Complete | Bounded / Unrolled | Finite State | Parser Differential | Zero Weirdness",
-  "origin": "Accidental | Weaponized | Intentional PoC | Defensive",
-  "weirdness": 5,
-  "hook": "Short 1-line summary of the core trick.",
-  "summary": "Concise technical description.",
-  "explanation": "Deeper explanation shown in the specimen modal.",
-  "anatomy": {
-    "memory": "Where mutable state lives",
-    "logic": "How conditional/boolean logic is computed",
-    "clock": "What drives execution or iteration"
-  },
-  "useCases": "Notable PoCs, papers, or real-world incidents.",
-  "defenses": "How defenders mitigate or eliminate it.",
-  "links": [
-    {
-      "label": "Reference Title",
-      "url": "https://example.com",
-      "type": "paper | repo | demo"
-    }
-  ]
-}
+## Option 2: Open a Pull Request Directly
+
+Add a new entry to `data/specimens.json` following `.agents/skills/weird-machine-research/references/schema.md` and `AGENTS.md`, then run all three validators before opening a PR:
+
+```bash
+node .agents/skills/weird-machine-research/scripts/validate_specimens.mjs
+node .agents/skills/weird-machine-bibliography/scripts/validate_bibliography.mjs --check-urls
+node .agents/skills/weird-machine-page-authoring/scripts/validate_deep_dives.mjs
 ```
 
-You can also preview custom entries locally in the browser via **+ Add Custom Specimen**.
+## Maintainer Setup (One-Time GitHub Config)
+
+To enable the automated issue-to-PR workflow after pushing to GitHub:
+
+1. Set `GITHUB_REPO` in `src/config.js` to `"<owner>/<repo>"` (optional if hosted on `<owner>.github.io/<repo>/`, where it auto-detects).
+2. Add your Google AI Studio API key as a repository secret named `GEMINI_API_KEY` under **Settings → Secrets and variables → Actions**.
+3. Enable **Settings → Actions → General → Workflow permissions → Allow GitHub Actions to create and approve pull requests**.
+4. Create the labels `specimen-submission` and `approve-agent` in the repository.

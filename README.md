@@ -20,6 +20,12 @@ Then open [http://localhost:8080](http://localhost:8080) in your browser.
 
 ```text
 weird-machines/
+├── .github/
+│   ├── ISSUE_TEMPLATE/
+│   │   └── specimen-submission.yml # Structured GitHub Issue form for new submissions
+│   └── workflows/
+│       ├── process-specimen-submission.yml # Maintainer-approved Gemini CLI issue-to-PR workflow
+│       └── validate-atlas.yml      # Pull-request validation CI
 ├── AGENTS.md                       # Writing style rules (plain prose, no meta-labels)
 ├── index.html                      # Main Atlas landing page (Hero, Catalog, LangSec & Defenses, Timeline)
 ├── assets/
@@ -45,11 +51,12 @@ weird-machines/
 │   ├── labs.css                    # Interactive labs & trace-stepper styles
 │   └── deep-dive.css               # Standalone deep-dive chapter layout styles
 ├── src/
+│   ├── config.js                   # GitHub repo slug & pre-filled Issue URL builder
 │   ├── main.js                     # Homepage bootstrap & module wiring
 │   ├── pages/
 │   │   └── deepDivePage.js         # Shared renderer for pages/<id>.html
 │   ├── state/
-│   │   └── specimensStore.js       # Loads specimens.json + localStorage custom specimens
+│   │   └── specimensStore.js       # Loads data/specimens.json
 │   ├── data/
 │   │   ├── categories.js           # Category accent palette & metadata
 │   │   └── mentalModel.js          # Mental model steps & Chomsky spectrum tiers
@@ -59,7 +66,7 @@ weird-machines/
 │   │   └── html.js                 # HTML escaping helper
 │   ├── components/
 │   │   ├── hero.js                 # Mental model & Chomsky spectrum controls
-│   │   ├── catalog.js              # Filterable weird-machine catalog, modal tabs (Overview / Lab) & custom form
+│   │   ├── catalog.js              # Filterable weird-machine catalog, modal tabs (Overview / Lab) & GitHub submission modal
 │   │   ├── timeline.js             # Chronological timeline (1970–2026) & era filters
 │   │   └── defenses.js             # Zero-Weirdness reference cards inside the Modern Defense Stack
 │   └── labs/

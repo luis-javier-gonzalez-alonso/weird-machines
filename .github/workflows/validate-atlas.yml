@@ -1,0 +1,34 @@
+name: Validate Atlas Data & Modules
+
+on:
+  pull_request:
+    paths:
+      - "data/**"
+      - "pages/**"
+      - "src/**"
+      - "index.html"
+      - ".agents/skills/**"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check JS module syntax
+        run: |
+          for f in src/*.js src/**/*.js; do
+            node --check "$f"
+          done
+
+      - name: Validate specimens, bibliography URLs, and deep dives
+        run: |
+          node .agents/skills/weird-machine-research/scripts/validate_specimens.mjs
+          node .agents/skills/weird-machine-bibliography/scripts/validate_bibliography.mjs --check-urls
+          node .agents/skills/weird-machine-page-authoring/scripts/validate_deep_dives.mjs

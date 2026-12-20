@@ -1,4 +1,4 @@
-import { initSpecimensStore, onSpecimensChange } from './state/specimensStore.js';
+import { initSpecimensStore } from './state/specimensStore.js';
 import { initHero } from './components/hero.js';
 import { initCatalog } from './components/catalog.js';
 import { initTimeline } from './components/timeline.js';
@@ -25,18 +25,12 @@ async function bootstrap() {
     onFilterByPower: (power) => catalog.filterByPower(power),
   });
 
-  const timeline = initTimeline({
+  initTimeline({
     onSelectSpecimen: (id) => catalog.openSpecimenModal(id),
   });
 
-  const defenses = initDefenses({
+  initDefenses({
     onSelectSpecimen: (id) => catalog.openSpecimenModal(id),
-  });
-
-  onSpecimensChange(() => {
-    catalog.renderAll();
-    timeline.render();
-    defenses.render();
   });
 }
 
