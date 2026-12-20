@@ -45,7 +45,7 @@
   "id": "printf-pop",
   "kicker": "Deep-Dive Chapter · Libc / Format Strings",
   "lab": {
-    "description": "Experiment with the printf() weird-machine interpreter across five verified constructions—OR Gate, Mod-256 NOT Gate, 2-Pass Universal NOR Gate, Dynamic-Precision Register Adder, and the printf-tac-toe ASCII Cell—and toggle libc hardening modes (Unprotected, glibc _FORTIFY_SOURCE=2, and MSVC Default) to observe exactly where modern runtimes halt %n-based computation.",
+    "description": "Experiment with the printf() weird-machine interpreter across five constructions—OR Gate, Mod-256 NOT Gate, 2-Pass Universal NOR Gate, Dynamic-Precision Register Adder, and the printf-tac-toe ASCII Cell—and toggle libc hardening modes (Unprotected, glibc _FORTIFY_SOURCE=2, and MSVC Default) to observe exactly where modern runtimes halt %n-based computation.",
     "labKey": "printfVm",
     "title": "Interactive Printf Virtual Machine & Hardening Lab",
     "type": "custom"
@@ -83,7 +83,7 @@
     "paragraphs": [
       "When the ANSI C committee standardized printf() in 1989, it included the %n conversion specifier for a benign layout task: recording how many characters had been emitted so far into a caller-provided integer pointer so programs could align multi-column text dynamically. Subsequent standardization added sub-word length modifiers such as %hhn (1-byte write) and %hn (2-byte write) in C99, while POSIX extensions introduced positional parameter addressing (%k$) and dynamic field widths and precisions (%*m$d, %.*m$d) to support localized message catalogs whose word order varies across human languages.",
       "Individually, each specification feature serves a reasonable formatting requirement. Composed inside a single parser, however, they accidentally assemble the complete fetch-decode-execute substrate of a memory-mapped computer. Every formatted character increments an internal byte counter, %s senses whether a 2-byte cell is zero or non-zero, dynamic width and precision directives perform arbitrary addition, and %hhn commits the accumulator modulo 256 back into RAM—all without executing a single caller-supplied CPU instruction outside libc's legitimate formatting loop.",
-      "In 2015, Nicholas Carlini, Antonio Barresi, Mathias Payer, David Wagner, and Thomas R. Gross formalized this phenomenon at the 24th USENIX Security Symposium, proving that printf() is Turing-complete and introducing Control-Flow Bending (CFB). Their work demonstrated a foundational LangSec lesson: even when a program obeys every legal edge of a strict static Control-Flow Graph, an overly expressive standard-library interpreter can still host arbitrary computation inside data alone."
+      "In 2015, Nicholas Carlini, Antonio Barresi, Mathias Payer, David Wagner, and Thomas R. Gross formalized this phenomenon at the 24th USENIX Security Symposium, proving that printf() is Turing-complete and introducing Control-Flow Bending (CFB). Their work demonstrated a core LangSec lesson: even when a program obeys every legal edge of a strict static Control-Flow Graph, an overly expressive standard-library interpreter can still host arbitrary computation inside data alone."
     ]
   },
   "relatedIds": [

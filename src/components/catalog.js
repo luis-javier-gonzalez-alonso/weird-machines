@@ -151,27 +151,6 @@ export function initCatalog() {
       linksWrap.style.display = 'none';
     }
 
-    const planWrap = document.getElementById('mPagePlanWrap');
-    if (s.dedicatedPage) {
-      planWrap.style.display = 'block';
-      const dp = s.dedicatedPage;
-      const badgeColor = s.pageUrl ? '#4F46E5' : (dp.recommended ? '#059669' : '#7A7368');
-      const badgeText = s.pageUrl
-        ? 'Dedicated Deep-Dive Live'
-        : (dp.recommended ? `Planned Deep-Dive (${dp.priority} priority)` : 'Catalog Card + Modal');
-      const labLine = dp.proposedLab && dp.proposedLab !== 'None'
-        ? `<div><strong>Related Lab:</strong> ${escapeHtml(dp.proposedLab)}</div>`
-        : '';
-      document.getElementById('mPagePlan').innerHTML = `
-        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <span class="pill" style="background:${badgeColor}18; color:${badgeColor}; border-color:${badgeColor}44;">${escapeHtml(badgeText)}</span>
-        </div>
-        <div>${escapeHtml(dp.rationale)}</div>
-        ${labLine}`;
-    } else {
-      planWrap.style.display = 'none';
-    }
-
     const hasLab = hasLabForSpecimen(s);
     modalTabs.style.display = hasLab ? 'flex' : 'none';
 

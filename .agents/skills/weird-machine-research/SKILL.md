@@ -28,6 +28,10 @@ Use this skill to collect, verify, and structure weird-machine entries into
    verification.
 3. **Dedicated-Page Assessment**: Every specimen MUST include a `dedicatedPage`
    decision object scored against [the Dedicated Page Rubric](./references/dedicated-page-rubric.md).
+   This field is internal editorial metadata—never display it in the public UI.
+4. **Writing Style**: All user-facing prose must follow `AGENTS.md` at the repo
+   root (plain direct language, no marketing buzzwords or filler transitions,
+   and no leaked process labels like "Verified" in headings).
 
 ## Workflow
 

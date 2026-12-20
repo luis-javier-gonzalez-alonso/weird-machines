@@ -324,7 +324,7 @@
     "realWorldImpact": [
       "CVE-2020-8835 (patched in Linux 5.4.29, 5.5.14, and 5.6.1): Improper 32-bit register bounds tracking in the eBPF verifier allowed concrete runtime scalar values to escape the verifier's inferred range, enabling out-of-bounds kernel memory reads/writes and local privilege escalation.",
       "CVE-2021-3490 (patched in Linux 5.10.37, 5.11.21, 5.12.4, and 5.13-rc4, commit 049c4e13714e): A soundness bug in ALU32 bitwise operation (AND, OR, XOR) subregister bounds tracking allowed concrete execution to diverge from the verifier's tnum and interval abstraction, permitting out-of-bounds memory access.",
-      "PREVAIL (Gershuni et al., PLDI 2019) & Agni (Vishwanathan et al., CAV 2023): Landmark academic verification systems demonstrating polynomial-time loop-capable eBPF verification via the Zone abstract domain (adopted by eBPF-for-Windows) and automated SMT-based soundness verification of Linux's bpf_reg_state range and tnum transfer functions."
+      "PREVAIL (Gershuni et al., PLDI 2019) & Agni (Vishwanathan et al., CAV 2023): Academic verification systems demonstrating polynomial-time loop-capable eBPF verification via the Zone abstract domain (adopted by eBPF-for-Windows) and automated SMT-based soundness verification of Linux's bpf_reg_state range and tnum transfer functions."
     ]
   },
   "subtitle": "How Linux's load-time static verifier deliberately sacrifices general Turing completeness to prove in-kernel memory safety and bounded termination—and why soundness bugs inside that verifier form a critical LangSec frontier."

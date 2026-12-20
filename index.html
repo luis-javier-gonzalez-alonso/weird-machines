@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>The Weird Machines Atlas — Interactive Field Guide &amp; Specimen Repository</title>
+  <title>The Weird Machines Atlas</title>
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
   <link rel="stylesheet" href="./styles/main.css" />
 </head>
@@ -38,7 +38,7 @@
             <div class="section-kicker">Field Guide to Accidental Computers</div>
             <h1>The <span>Weird Machines</span> Atlas</h1>
             <p class="hero-lead">
-              An interactive field guide and verified repository of unexpected computers emerging from file formats, libc functions, fonts, protocols, compilers, CSS stylesheets, video games, and CPU hardware. Open any specimen card to inspect its anatomy, launch its interactive lab, or read its dedicated deep-dive page.
+              Unexpected computers that emerge inside file formats, libc functions, fonts, network protocols, compilers, CSS stylesheets, video games, and CPU hardware. Open any specimen to inspect its mechanism, try its lab, or read its deep-dive page.
             </p>
             <div style="display:flex; flex-wrap:wrap; gap:10px;">
               <a href="#catalog" class="btn btn-primary">Browse 54 Weird Machines</a>
@@ -89,9 +89,9 @@
       <div class="container">
         <div class="section-head">
           <div>
-            <div class="section-kicker">Curated Specimen Index</div>
+            <div class="section-kicker">Specimen Index</div>
             <h2 class="section-title">The Weird Machines Catalog</h2>
-            <p class="section-sub">Filter 54 weird machines by category, computational power, or origin. Click any card for anatomy, verified bibliography, interactive labs, and standalone deep-dive pages.</p>
+            <p class="section-sub">Filter 54 weird machines by category, computational power, or origin. Select any card for mechanics, references, labs, and deep-dive pages.</p>
           </div>
           <button id="btnOpenAddModal" class="btn btn-primary">+ Add Custom Specimen</button>
         </div>
@@ -133,9 +133,9 @@
       <div class="container">
         <div class="section-head">
           <div>
-            <div class="section-kicker" style="color:var(--cat-defenses);">Language-Theoretic Security &amp; Anti-Weird Engineering</div>
-            <h2 class="section-title">LangSec &amp; The Modern Defense Stack</h2>
-            <p class="section-sub">Weird machines emerge whenever untrusted data is interpreted by overly expressive or ambiguous parsers. Modern defense shrinks input grammars, separates recognition from processing, and isolates or verifies every decoder.</p>
+            <div class="section-kicker" style="color:var(--cat-defenses);">Language-Theoretic Security &amp; Defenses</div>
+            <h2 class="section-title">LangSec &amp; The Defense Stack</h2>
+            <p class="section-sub">Weird machines emerge when parsers accept overly expressive or ambiguous inputs. Defense means shrinking input grammars, separating recognition from processing, and isolating or verifying decoders.</p>
           </div>
         </div>
 
@@ -143,13 +143,13 @@
         <div class="card langsec-card">
           <div class="langsec-grid">
             <div>
-              <div class="section-kicker" style="color:var(--cat-defenses); margin-bottom:4px;">Foundational Theory · Language-Theoretic Security</div>
-              <h3 style="font-family:var(--font-serif); font-size:1.4rem; font-weight:800; margin-bottom:10px;">Why LangSec Explains Every Weird Machine</h3>
+              <div class="section-kicker" style="color:var(--cat-defenses); margin-bottom:4px;">Language-Theoretic Security</div>
+              <h3 style="font-family:var(--font-serif); font-size:1.4rem; font-weight:800; margin-bottom:10px;">Why LangSec Explains Weird Machines</h3>
               <p style="font-size:0.89rem; color:var(--ink-muted); margin-bottom:10px;">
-                Pioneered by <strong>Len Sassaman, Meredith L. Patterson, Sergey Bratus, and Michael E. Locasto</strong>, <strong>LangSec</strong> treats every input format and network protocol as a formal language and every parser as a computational automaton. Whenever a specification is context-sensitive or Turing-complete—or when two implementations disagree on acceptance—deciding whether an input is "safe" becomes formally undecidable, and crafted inputs turn the parser into a <strong>weird machine</strong>.
+                Developed by <strong>Len Sassaman, Meredith L. Patterson, Sergey Bratus, and Michael E. Locasto</strong>, <strong>LangSec</strong> treats every file format and network protocol as a formal language and every parser as an automaton. When a specification is context-sensitive or Turing-complete—or when two implementations disagree on acceptance—deciding whether an input is valid becomes undecidable, and crafted inputs drive the parser as a <strong>weird machine</strong>.
               </p>
               <p style="font-size:0.89rem; color:var(--ink-muted); margin-bottom:12px;">
-                LangSec’s cure is architectural rather than reactive: replace ad-hoc <em>shotgun parsers</em> (validation checks scattered throughout processing logic) with a strict, grammar-derived <strong>recognizer</strong> that fully accepts or rejects input up front before any downstream computation touches it.
+                Instead of scattering ad-hoc validation checks throughout processing code (a <em>shotgun parser</em>), LangSec puts a strict, grammar-derived <strong>recognizer</strong> at the boundary to accept or reject the full input before any downstream code runs.
               </p>
               <div class="card-links">
                 <a class="ext-pill" href="https://langsec.org/" target="_blank" rel="noopener noreferrer">langsec.org ↗</a>
@@ -211,7 +211,7 @@
         <!-- Zero-Weirdness / Anti-Weird Reference Cards (Dynamically Rendered) -->
         <div class="defense-subhead">
           <h3>Zero-Weirdness Formats, Verifiers &amp; Tools</h3>
-          <p>Real-world defensive engineering specimens engineered specifically to refuse weird computation. Click any card for full anatomy, how it works, verified citations, and deep-dive labs.</p>
+          <p>Formats, decoders, and static verifiers built to prevent unintended computation. Select any card for details, references, and labs.</p>
         </div>
         <div class="catalog-grid" id="defenseSpecimensGrid"></div>
       </div>
@@ -242,7 +242,7 @@
 
   <footer>
     <div class="container">
-      <strong>The Weird Machines Atlas</strong> · Modular field guide · Zero external dependencies · All citations verified.
+      <strong>The Weird Machines Atlas</strong>
     </div>
   </footer>
 
@@ -287,16 +287,12 @@
           <p id="mDefenses" style="font-size:0.86rem; color:var(--ink-muted);"></p>
         </div>
         <div id="mLinksWrap" style="display:none; padding-top:10px; border-top:1px dashed var(--border);">
-          <div class="section-kicker" style="margin-bottom:6px;">Verified Bibliography &amp; Primary Sources</div>
+          <div class="section-kicker" style="margin-bottom:6px;">Bibliography</div>
           <div class="bib-list" id="mLinksList"></div>
         </div>
-        <div id="mPagePlanWrap" style="display:none; padding-top:10px; border-top:1px dashed var(--border);">
-          <div class="section-kicker" style="margin-bottom:4px;">Dedicated Deep-Dive Page Assessment</div>
-          <div class="page-plan-box" id="mPagePlan"></div>
-        </div>
         <div id="mActionsWrap" style="display:flex; flex-wrap:wrap; gap:8px; padding-top:8px; border-top:1px dashed var(--border);">
-          <a id="mOpenPage" class="btn btn-indigo" href="#" style="display:none;">📖 Open Dedicated Deep-Dive Page →</a>
-          <button id="mOpenLabTab" type="button" class="btn btn-primary" style="display:none;">⚡ Open Interactive Lab Tab</button>
+          <a id="mOpenPage" class="btn btn-indigo" href="#" style="display:none;">📖 Open Deep-Dive Page →</a>
+          <button id="mOpenLabTab" type="button" class="btn btn-primary" style="display:none;">⚡ Open Interactive Lab</button>
         </div>
       </div>
 

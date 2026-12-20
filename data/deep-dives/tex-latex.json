@@ -1,7 +1,7 @@
 {
   "architecture": {
     "heading": "The Weird ISA: TeX's Token-Rewriting Virtual Machine",
-    "intro": "Rather than parsing a static syntax tree, TeX processes documents as a live stream of typed tokens passing through a multi-stage interpreter. Each stage maps cleanly onto classical computer-architecture primitives—registers, control flow, self-modifying syntax, and host I/O—turning document compilation into general-purpose execution.",
+    "intro": "Rather than parsing a static syntax tree, TeX processes documents as a live stream of typed tokens passing through a multi-stage interpreter. Each stage maps directly onto classical computer-architecture primitives—registers, control flow, self-modifying syntax, and host I/O—turning document compilation into general-purpose execution.",
     "isaTable": {
       "headers": [
         "Primitive",
@@ -140,7 +140,7 @@
                   "value": "2"
                 },
                 {
-                  "note": "Closed cleanly before recursive call",
+                  "note": "Closed before recursive call",
                   "slot": "If-Stack Depth",
                   "value": "0"
                 },
@@ -153,7 +153,7 @@
             },
             {
               "detail": "If an untrusted document omits a termination guard or constructs an exponential expansion (e.g., self-doubling macros), the baseline engine loops until host CPU or TeX memory pools are exhausted.",
-              "hardenedAbort": "Hardened sandbox aborted compilation: container CPU timeout (cgroup/ulimit) and TeX main_memory/pool_size caps terminated runaway macro expansion cleanly.",
+              "hardenedAbort": "Hardened sandbox aborted compilation: container CPU timeout (cgroup/ulimit) and TeX main_memory/pool_size caps terminated runaway macro expansion.",
               "kind": "compute",
               "op": "Unbounded Expansion / Non-Termination",
               "state": [
@@ -283,7 +283,7 @@
     "heading": "Step-by-Step Mechanics & Computational Boundaries",
     "subsections": [
       {
-        "body": "In The TeXbook (1984), Donald Knuth formalized TeX's execution model as an anatomical pipeline: the eyes read raw input characters, the mouth tokenizes characters into (character, category code) pairs and control sequences, the gullet performs recursive macro and conditional expansion, and the stomach executes unexpandable primitive commands (register assignments, box construction, and I/O) before the intestines emit final output pages (DVI or PDF). A crucial architectural subtlety is the strict separation between expandable tokens (macros, \\if* conditionals, \\expandafter, \\the, \\csname) and unexpandable primitives (\\def, \\count assignments, \\advance). Because expansion happens strictly left-to-right in the gullet before unexpandable tokens reach the stomach, TeX programmers use \\expandafter chains to reach past one token and force evaluation of a subsequent token first—effectively implementing explicit continuation-passing and evaluation-order control inside a token queue.",
+        "body": "In The TeXbook (1984), Donald Knuth formalized TeX's execution model as an anatomical pipeline: the eyes read raw input characters, the mouth tokenizes characters into (character, category code) pairs and control sequences, the gullet performs recursive macro and conditional expansion, and the stomach executes unexpandable primitive commands (register assignments, box construction, and I/O) before the intestines emit final output pages (DVI or PDF). One key architectural property is the strict separation between expandable tokens (macros, \\if* conditionals, \\expandafter, \\the, \\csname) and unexpandable primitives (\\def, \\count assignments, \\advance). Because expansion happens strictly left-to-right in the gullet before unexpandable tokens reach the stomach, TeX programmers use \\expandafter chains to reach past one token and force evaluation of a subsequent token first—implementing explicit continuation-passing and evaluation-order control inside a token queue.",
         "code": "% Reordering evaluation in the gullet with \\expandafter:\n% Expand \\the\\count0 BEFORE \\process sees its argument token.\n\\expandafter\\process\\expandafter{\\the\\count0}\n\n% Evaluation trace:\n% 1. First \\expandafter skips \\process, triggers second \\expandafter.\n% 2. Second \\expandafter skips '{', expands \\the\\count0 -> '42'.\n% 3. Gullet now holds: \\process{42}",
         "title": "Mouth, Gullet, and Stomach: A Multi-Stage Token Machine"
       },

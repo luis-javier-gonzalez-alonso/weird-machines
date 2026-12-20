@@ -47,7 +47,7 @@ export function initDefenses({ onSelectSpecimen }) {
           </div>
           ${linksHtml}
           <div class="spec-footer">
-            <span class="mono" style="font-size:0.74rem; color:var(--ink-muted);">Inspect anatomy &amp; citations</span>
+            <span class="mono" style="font-size:0.74rem; color:var(--ink-muted);">Inspect details &amp; references</span>
             ${deepDiveLink}
           </div>
         </article>`;

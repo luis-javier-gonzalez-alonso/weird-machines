@@ -1,6 +1,6 @@
 # ⚡ The Weird Machines Atlas
 
-An interactive field guide and verified repository of **54 Weird Machines** + **5 Zero-Weirdness Defensive Systems** spanning **1970–2026**, featuring **23 standalone deep-dive pages**, embedded interactive labs, and **147 live-verified primary bibliography citations** — built with zero external dependencies.
+An interactive field guide to **54 Weird Machines** and **5 Zero-Weirdness Defensive Systems** spanning **1970–2026**, with **23 standalone deep-dive pages**, embedded labs, and **147 bibliography references**.
 
 ## Running Locally
 
@@ -20,15 +20,18 @@ Then open [http://localhost:8080](http://localhost:8080) in your browser.
 
 ```text
 weird-machines/
+├── AGENTS.md                       # Writing style rules (plain prose, no meta-labels)
 ├── index.html                      # Main Atlas landing page (Hero, Catalog, LangSec & Defenses, Timeline)
 ├── assets/
 │   └── favicon.svg                 # Custom Weird Machines Atlas SVG icon & favicon
+├── docs/
+│   └── deep-dive-roadmap.md        # Internal editorial tracker for dedicated deep-dive pages
 ├── README.md                       # Project overview & quickstart
 ├── CONTRIBUTING.md                 # Schema & guidelines for adding specimens
 ├── data/
-│   ├── specimens.json              # Canonical dataset (54 weird machines + 5 defensive systems, 147 verified citations)
+│   ├── specimens.json              # Canonical dataset (54 weird machines + 5 defensive systems)
 │   └── deep-dives/
-│       └── <id>.json               # 23 verified deep-dive chapters & interactive trace-stepper configs
+│       └── <id>.json               # 23 deep-dive chapters & trace-stepper configs
 ├── pages/
 │   └── <id>.html                   # 23 standalone deep-dive pages for all high-priority weird machines
 ├── guides/

@@ -250,7 +250,7 @@
               ]
             },
             {
-              "detail": "With live heap coordinates verified, the controller executes an unintended state transition against T' while keeping the worker alive—demonstrating why heap entropy alone cannot bound an observable weird machine.",
+              "detail": "With live heap coordinates resolved, the controller executes an unintended state transition against T' while keeping the worker alive—demonstrating why heap entropy alone cannot bound an observable weird machine.",
               "kind": "control",
               "op": "VERIFIED_STATE_TRANSITION (Closed-Loop Convergence)",
               "state": [
@@ -311,7 +311,7 @@
     "paragraphs": [
       "HTTP/2 (RFC 9113) multiplexes many concurrent request and response streams over a single TCP connection using binary framing and per-stream plus connection-level flow-control windows. In high-performance C servers such as NGINX (`ngx_http_v2_module`), managing these windows alongside asynchronous I/O queues requires tight integer arithmetic and shared worker-process heap pools to minimize allocation overhead across thousands of simultaneous connections.",
       "CVE-2026-123007—originally discovered by Ikotas Labs and affecting NGINX Open Source versions 1.9.5 through 1.31.8 before being patched in 1.30.7 and 1.31.9 (F5 advisory K000163926)—exposed a flaw in that exact boundary. An integer underflow (CWE-191) in HTTP/2 flow-control window accounting broke heap bounds invariants, yielding a heap out-of-bounds read and write primitive (CWE-787). In Language-Theoretic Security (LangSec) terms, the parser and flow-control state machine failed to enforce RFC 9113's arithmetic domain, admitting unintended memory states outside the protocol specification.",
-      "Historically, defenders assumed that turning complex server-side heap corruption into reliable code execution was inherently brittle under heavy real-world load because concurrent traffic constantly scrambles heap adjacency. On December 15, 2026, OpenAI researcher Dave Aitel challenged that assumption with \"Dynamic Weird Machine Programming.\" Evaluated against CVE-2026-123007 on a heavily loaded Rocky Linux server where hardcoded static exploits repeatedly stalled, OpenAI's GPT-6 Cyber agent stayed in the loop: inspecting disclosed live heap memory, mapping it onto NGINX source structures in real time, and dynamically adapting its object-grooming sequence to steer the weird machine cleanly to completion."
+      "Historically, defenders assumed that turning complex server-side heap corruption into reliable code execution was inherently brittle under heavy real-world load because concurrent traffic constantly scrambles heap adjacency. On December 15, 2026, OpenAI researcher Dave Aitel challenged that assumption with \"Dynamic Weird Machine Programming.\" Evaluated against CVE-2026-123007 on a heavily loaded Rocky Linux server where hardcoded static exploits repeatedly stalled, OpenAI's GPT-6 Cyber agent stayed in the loop: inspecting disclosed live heap memory, mapping it onto NGINX source structures in real time, and dynamically adapting its object-grooming sequence to steer the weird machine to completion."
     ]
   },
   "relatedIds": [
@@ -351,5 +351,5 @@
       "Rethinking Vulnerability Triage & Attack Complexity: The demonstration showed that adaptive AI-in-the-loop controllers erode the historical buffer between vulnerability disclosure and reliable exploitation, challenging triage workflows that deprioritize heap bugs based on assumed layout brittleness."
     ]
   },
-  "subtitle": "How an HTTP/2 flow-control integer underflow in NGINX (CVE-2026-123007) became the landmark testbed for closed-loop, model-in-the-loop weird-machine programming—turning noisy server heaps from a defensive barrier into an observable, steerable computational substrate."
+  "subtitle": "How an HTTP/2 flow-control integer underflow in NGINX (CVE-2026-123007) became the testbed for closed-loop, model-in-the-loop weird-machine programming—turning noisy server heaps from a defensive barrier into an observable, steerable computational substrate."
 }

@@ -336,7 +336,7 @@
                   "value": "0 instructions (compile-time folded)"
                 },
                 {
-                  "note": "Compilation completes cleanly within resource bounds",
+                  "note": "Compilation finishes within resource bounds",
                   "slot": "Compiler Status",
                   "value": "HALTS & FOLDS"
                 }
@@ -382,7 +382,7 @@
     "paragraphs": [
       "C++ templates were introduced to solve a practical software-engineering problem: writing type-safe generic containers and algorithms such as `vector<T>` without sacrificing static type checking or runtime efficiency. Templates were expected to operate as structured, compile-time type substitution—never as an independent computational engine.",
       "That assumption broke at the March 1994 ANSI/ISO C++ standards committee meeting in San Diego, where Erwin Unruh distributed paper ANSI X3J16-94-0075 (ISO WG21-N0462), titled \"Prime number computation.\" Using a MetaWare C++ compiler, Unruh demonstrated a short program intentionally designed to fail compilation: recursive template instantiations tested candidate integers for primality at compile time and forced deliberate type-conversion errors whenever a candidate was prime, causing the compiler's error log itself to print the sequence of prime numbers (2, 3, 5, 7, 11, ...).",
-      "Within a year, Todd L. Veldhuizen formalized practical techniques for compile-time loop unrolling and code specialization in his May 1995 C++ Report article \"Using C++ Template Metaprograms,\" and in 2003 published the technical report \"C++ Templates are Turing Complete,\" proving constructively that C++ template instantiation can simulate an arbitrary Turing machine. Thirty-one years before Doom was built inside TypeScript's type checker (2025), C++ had already become the foundational precedent for compile-time type-system weird machines."
+      "Within a year, Todd L. Veldhuizen formalized practical techniques for compile-time loop unrolling and code specialization in his May 1995 C++ Report article \"Using C++ Template Metaprograms,\" and in 2003 published the technical report \"C++ Templates are Turing Complete,\" proving constructively that C++ template instantiation can simulate an arbitrary Turing machine. Thirty-one years before Doom was built inside TypeScript's type checker (2025), C++ had already become the first compile-time type-system weird machine."
     ]
   },
   "relatedIds": [

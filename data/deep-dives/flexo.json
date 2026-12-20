@@ -316,9 +316,9 @@
               ]
             },
             {
-              "detail": "The re-executed transient window completes without prefetcher interference, producing a valid complementary pair (EVICTED, CACHED) that decodes cleanly to logical 0.",
+              "detail": "The re-executed transient window completes without prefetcher interference, producing a valid complementary pair (EVICTED, CACHED) that decodes to logical 0.",
               "kind": "read",
-              "op": "VERIFIED DUAL-RAIL READOUT",
+              "op": "DUAL-RAIL READOUT",
               "state": [
                 {
                   "note": "Valid complementary pair restored",
@@ -326,7 +326,7 @@
                   "value": "(EVICTED, CACHED)"
                 },
                 {
-                  "note": "Cleanly decoded logical 0",
+                  "note": "Decoded logical 0",
                   "slot": "Decoded Value",
                   "value": "0 (VALID)"
                 },
@@ -364,7 +364,7 @@
         "title": "2. Automated C/C++-to-µWM Compilation Pipeline"
       },
       {
-        "body": "To evaluate real-world security implications, the Flexo authors built UPFlexo, an extension of the UPX executable packer that encrypts binary payloads (with AES or Simon) and executes the runtime decryption routine inside a compiled µWM. From an analysis perspective, µWMs break the foundational assumption of software debugging and dynamic instrumentation: that program semantics are fully captured by the architectural state transitions of retired instructions. Single-stepping a Flexo binary in a debugger serializes the pipeline, drains speculative windows, and disturbs cache residency, causing the weird machine to vanish or emit garbage. Pure architectural emulators likewise fail to execute the circuit because they do not model speculative cache side effects. Conversely, µWMs face strict physical boundaries: circuits remain orders of magnitude slower than native ISA execution, are sensitive to microarchitecture-specific timing thresholds and cache topologies, and generate highly distinctive hardware-event signatures (sustained bursts of branch mispredictions and cache flushes) visible to out-of-band Performance Monitoring Units (PMUs).",
+        "body": "To evaluate real-world security implications, the Flexo authors built UPFlexo, an extension of the UPX executable packer that encrypts binary payloads (with AES or Simon) and executes the runtime decryption routine inside a compiled µWM. From an analysis perspective, µWMs break the core assumption of software debugging and dynamic instrumentation: that program semantics are fully captured by the architectural state transitions of retired instructions. Single-stepping a Flexo binary in a debugger serializes the pipeline, drains speculative windows, and disturbs cache residency, causing the weird machine to vanish or emit garbage. Pure architectural emulators likewise fail to execute the circuit because they do not model speculative cache side effects. Conversely, µWMs face strict physical boundaries: circuits remain orders of magnitude slower than native ISA execution, are sensitive to microarchitecture-specific timing thresholds and cache topologies, and generate highly distinctive hardware-event signatures (sustained bursts of branch mispredictions and cache flushes) visible to out-of-band Performance Monitoring Units (PMUs).",
         "title": "3. UPFlexo, Debugger Blindness & Microarchitectural Boundaries"
       }
     ]
@@ -382,7 +382,7 @@
     "paragraphs": [
       "Modern out-of-order processors maintain a strict architectural contract—the Instruction Set Architecture (ISA)—while executing instructions speculatively behind the scenes to hide memory latency. When a branch prediction turns out to be wrong, the CPU squashes every transient instruction and restores architectural registers and memory as if the mispredicted path never ran. However, microarchitectural structures such as the L1, L2, and Last-Level Caches (LLC) retain footprints of speculative memory accesses. While Spectre-class research originally treated these lingering cache states as side channels for leaking secrets, Dmitry Evtyushkin et al. demonstrated at ASPLOS 2021 (\"Computing with Time: Microarchitectural Weird Machines\") that those exact side effects can be composed into general-purpose computation—building \"weird registers\" out of cache residency and \"weird gates\" out of transient execution.",
       "Early microarchitectural weird machines (µWMs) were largely theoretical curiosities: they required painstaking manual assembly engineering, depended on fragile timing assumptions or Intel TSX transactions, consumed thousands of noisy single-rail gates for modest operations, and struggled with low reliability and slow throughput. From a Language-Theoretic Security (LangSec) standpoint, they exposed an uncharted unintended state machine living strictly below the ISA boundary—one that conventional binary analyzers, debuggers, and emulators cannot even observe because those tools inspect only committed architectural state.",
-      "At the 33rd USENIX Security Symposium in 2024, Ping-Lun Wang, Riccardo Paccagnella, Riad S. Wahby, and Fraser Brown (Carnegie Mellon University) introduced Flexo (\"Bending microarchitectural weird machines towards practicality\"), transforming µWMs from hand-crafted demonstrations into an automated, compiler-driven paradigm. By pairing a dual-rail differential cache-line encoding with an EDA-backed compiler (lowering C/C++ through LLVM IR and Yosys into transient boolean circuits), Flexo achieved 75–87% smaller circuits, roughly 25× higher throughput, and >= 97.8% accuracy on real cryptographic workloads—including SHA-1, AES, and Simon—culminating in UPFlexo, a proof-of-concept UPX packer whose decryption logic runs invisibly inside CPU speculation."
+      "At the 33rd USENIX Security Symposium in 2024, Ping-Lun Wang, Riccardo Paccagnella, Riad S. Wahby, and Fraser Brown (Carnegie Mellon University) introduced Flexo (\"Bending microarchitectural weird machines towards practicality\"), transforming µWMs from hand-crafted demonstrations into an automated, compiler-driven workflow. By pairing a dual-rail differential cache-line encoding with an EDA-backed compiler (lowering C/C++ through LLVM IR and Yosys into transient boolean circuits), Flexo achieved 75–87% smaller circuits, roughly 25× higher throughput, and >= 97.8% accuracy on real cryptographic workloads—including SHA-1, AES, and Simon—culminating in UPFlexo, a proof-of-concept UPX packer whose decryption logic runs invisibly inside CPU speculation."
     ]
   },
   "relatedIds": [

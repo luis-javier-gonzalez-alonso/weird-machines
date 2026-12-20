@@ -1,7 +1,7 @@
 {
   "architecture": {
     "heading": "The DWARF Exception-Unwinding Weird ISA",
-    "intro": "Inside GCC's libgcc runtime (libgcc/unwind-dw2.c), DWARF Call Frame Information (CFI) pairs declarative register-restoration tables with an embedded Reverse Polish Notation (RPN) bytecode interpreter (execute_stack_op). Each classical computational primitive maps directly onto verified DWARF CFI and expression constructs:",
+    "intro": "Inside GCC's libgcc runtime (libgcc/unwind-dw2.c), DWARF Call Frame Information (CFI) pairs declarative register-restoration tables with an embedded Reverse Polish Notation (RPN) bytecode interpreter (execute_stack_op). Each classical computational primitive maps directly onto DWARF CFI and expression constructs:",
     "isaTable": {
       "headers": [
         "Primitive",
@@ -314,7 +314,7 @@
         "title": "Inside execute_stack_op: From Declarative CFA Rules to RPN Bytecode"
       },
       {
-        "body": "From a Language-Theoretic Security (LangSec) perspective, the DWARF unwinder exemplifies an input-handling architecture whose recognizer vastly exceeds the computational complexity of its legitimate inputs. Standard compilers emit almost exclusively finite, loop-free offset rules to describe stack frames; yet the runtime embeds a Turing-complete RPN interpreter reachable whenever an exception unwinds. Notably, the DWARF expression ISA itself has no direct memory-store opcode (such as a hypothetical DW_OP_store): execute_stack_op is read-only with respect to process memory, bounded by its 64-word local stack. State transitions escape the VM through the host unwinder's side effects—specifically, updating CFA and register values in _Unwind_Context (via DW_CFA_def_cfa_expression, DW_CFA_expression, and DW_CFA_val_expression), chaining rules across multiple unwound frames, and committing the reconstructed register state upon landing-pad installation. Bounding this weird machine therefore requires restricting or replacing the unwind metadata grammar itself rather than merely scanning executable .text segments.",
+        "body": "From a Language-Theoretic Security (LangSec) perspective, the DWARF unwinder exemplifies an input-handling architecture whose recognizer vastly exceeds the computational complexity of its legitimate inputs. Standard compilers emit almost exclusively finite, loop-free offset rules to describe stack frames; yet the runtime embeds a Turing-complete RPN interpreter reachable whenever an exception unwinds. The DWARF expression ISA itself has no direct memory-store opcode (such as a hypothetical DW_OP_store): execute_stack_op is read-only with respect to process memory, bounded by its 64-word local stack. State transitions escape the VM through the host unwinder's side effects—specifically, updating CFA and register values in _Unwind_Context (via DW_CFA_def_cfa_expression, DW_CFA_expression, and DW_CFA_val_expression), chaining rules across multiple unwound frames, and committing the reconstructed register state upon landing-pad installation. Bounding this weird machine therefore requires restricting or replacing the unwind metadata grammar itself rather than merely scanning executable .text segments.",
         "title": "Computational Power, Storage Boundaries, and LangSec Diagnosis"
       }
     ]

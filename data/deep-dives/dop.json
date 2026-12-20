@@ -173,7 +173,7 @@
               ]
             },
             {
-              "detail": "The loop body finishes and returns cleanly to the dispatcher header for the next iteration. One complete virtual-machine instruction executed without violating any control-flow invariant.",
+              "detail": "The loop body finishes and returns to the dispatcher header for the next iteration. One complete virtual-machine instruction executed without violating any control-flow invariant.",
               "kind": "control",
               "op": "LOOP_NEXT: Advance Virtual Program Counter",
               "state": [

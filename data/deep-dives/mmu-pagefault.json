@@ -311,7 +311,7 @@
                   "value": "0x0000F000 (Unmapped)"
                 },
                 {
-                  "note": "Clock continues cleanly into the branched computation",
+                  "note": "Clock continues into the branched computation",
                   "slot": "Machine Status",
                   "value": "Branched (0 Instructions Retired)"
                 }
@@ -358,7 +358,7 @@
     "paragraphs": [
       "The IA-32 (32-bit x86) architecture inherited a richly stateful hardware exception and task-management subsystem designed in the 1980s to accelerate operating-system context switches and protect memory isolation directly in silicon. Rather than delegating all context saving to software, IA-32 hardware walks multi-level page tables through the Memory Management Unit (MMU), consults the Interrupt Descriptor Table (IDT) and Global Descriptor Table (GDT), pushes error frames onto stacks, escalates contributory faults into Double Faults (#DF), and—when configured with Task Gates—automatically saves and reloads entire register sets and address spaces (CR3) via Task State Segments (TSS).",
       "At the 7th USENIX Workshop on Offensive Technologies (WOOT '13), Julian Bangert, Sergey Bratus, Rebecca Shapiro, and Sean W. Smith of Dartmouth College demonstrated that this legacy fault-handling machinery is itself Turing-complete. In \"The Page-Fault Weird Machine: Lessons in Instruction-less Computation,\" they showed that carefully crafted IA-32 page tables, IDT task gates, and split TSS structures force the processor to compute arbitrary functions while retiring exactly zero CPU instructions. Every step is driven entirely by unmapped instruction fetches and the hardware's deterministic responses to page faults and double faults.",
-      "From a Language-Theoretic Security (LangSec) perspective, the result is a foundational counterexample to instruction-centric trust analysis. Static verification, instruction-level Control-Flow Integrity (CFI), and execution-trace monitors typically treat the CPU Instruction Set Architecture (ISA) as the sole locus of computation. The Page-Fault Weird Machine proves that complex hardware metadata tables—page directories, descriptor tables, and task segments—constitute an implicit bytecode whose interpreter lives permanently inside the processor's MMU and exception-dispatch logic."
+      "From a Language-Theoretic Security (LangSec) perspective, the result is a direct counterexample to instruction-centric trust analysis. Static verification, instruction-level Control-Flow Integrity (CFI), and execution-trace monitors typically treat the CPU Instruction Set Architecture (ISA) as the sole locus of computation. The Page-Fault Weird Machine proves that complex hardware metadata tables—page directories, descriptor tables, and task segments—constitute an implicit bytecode whose interpreter lives permanently inside the processor's MMU and exception-dispatch logic."
     ]
   },
   "relatedIds": [
@@ -393,7 +393,7 @@
       }
     ],
     "realWorldImpact": [
-      "Landmark WOOT '13 proof of instruction-less computation: Bangert, Bratus, Shapiro, and Smith (Dartmouth College, 2013) demonstrated that Turing-complete computation exists below the x86 instruction set, proving that monitoring retired instructions alone cannot establish the absence of hidden computation.",
+      "WOOT '13 proof of instruction-less computation: Bangert, Bratus, Shapiro, and Smith (Dartmouth College, 2013) demonstrated that Turing-complete computation exists below the x86 instruction set, proving that monitoring retired instructions alone cannot establish the absence of hidden computation.",
       "Architectural validation of x86-64 simplification: The construction highlighted why eliminating legacy IA-32 hardware task switching and IDT task gates in x86-64 long mode substantially reduces implicit hardware state-machine complexity.",
       "LangSec & sub-architectural lineage: Alongside sibling WOOT research on DWARF .eh_frame exception-handling weird machines (2011) and ELF dynamic-linker relocations (2013), the Page-Fault Weird Machine motivated hypervisor-backed page-table integrity (EPT/HVCI) and laid conceptual groundwork for analyzing later non-retiring hardware weird machines such as transient-execution weird machines."
     ]

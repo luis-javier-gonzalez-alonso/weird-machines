@@ -117,7 +117,7 @@ async function initDeepDivePage() {
 
       <article id="lab" class="card dd-section">
         <div class="dd-section-head">
-          <div class="section-kicker">04 · Hands-On Interactive Lab</div>
+          <div class="section-kicker">04 · Interactive Lab</div>
           <h2>${escapeHtml(doc.lab.title)}</h2>
           <p style="font-size:0.88rem; color:var(--ink-muted); margin-top:4px;">${escapeHtml(doc.lab.description)}</p>
         </div>
@@ -146,8 +146,8 @@ async function initDeepDivePage() {
 
       <article id="bibliography" class="card dd-section">
         <div class="dd-section-head">
-          <div class="section-kicker">06 · Verified Primary Bibliography</div>
-          <h2>Primary Papers, Advisories, Specifications &amp; Repositories</h2>
+          <div class="section-kicker">06 · Bibliography</div>
+          <h2>Papers, Advisories, Specifications &amp; Repositories</h2>
         </div>
         <div class="bib-list">
           ${bib.map((item) => `

@@ -347,7 +347,7 @@
     "realWorldImpact": [
       "September 2021 (The Citizen Lab): Bill Marczak, John Scott-Railton, et al. captured FORCEDENTRY in the wild on the iPhone of a Saudi human rights activist, identifying it as an NSO Group zero-click iMessage exploit delivering Pegasus spyware across Apple platforms.",
       "September 13, 2021 (Apple Security Updates): Apple issued emergency patches for CVE-2021-30860 in iOS 14.8, iPadOS 14.8, macOS Big Sur 11.6, and watchOS 7.6.2 to close the CoreGraphics JBIG2 integer overflow.",
-      "December 2021 (Google Project Zero): Ian Beer and Samuel Groß published their landmark technical analysis revealing how FORCEDENTRY bypassed iOS 14's BlastDoor via a PDF disguised as a GIF and constructed a 64-bit virtual computer out of 70,000+ JBIG2 pixel-gate segments."
+      "December 2021 (Google Project Zero): Ian Beer and Samuel Groß published their technical analysis revealing how FORCEDENTRY bypassed iOS 14's BlastDoor via a PDF disguised as a GIF and constructed a 64-bit virtual computer out of 70,000+ JBIG2 pixel-gate segments."
     ]
   },
   "subtitle": "How an archival 1-bit fax and document compression codec (ISO/IEC 14492) was turned into a 64-bit virtual CPU via an integer overflow and 70,000+ bitwise pixel-composition segments in CVE-2021-30860."

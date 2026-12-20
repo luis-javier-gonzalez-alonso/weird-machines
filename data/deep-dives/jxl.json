@@ -1,7 +1,7 @@
 {
   "architecture": {
     "heading": "The Weird ISA: Modular MA Trees as a Finite Raster Architecture",
-    "intro": "In JPEG XL Modular mode, the decoder’s per-sample context model and predictor selector form a deterministic, finite-depth combinational logic unit clocked by the image’s raster scan. Each hardware primitive of an unrolled digital circuit maps cleanly onto a normative feature of ISO/IEC 18181-1.",
+    "intro": "In JPEG XL Modular mode, the decoder’s per-sample context model and predictor selector form a deterministic, finite-depth combinational logic unit clocked by the image’s raster scan. Each hardware primitive of an unrolled digital circuit maps directly onto a normative feature of ISO/IEC 18181-1.",
     "isaTable": {
       "headers": [
         "Primitive",
@@ -168,7 +168,7 @@
                   "value": "Recursive (Unbounded)"
                 },
                 {
-                  "note": "Hardened mode aborts cleanly before pixel evaluation begins",
+                  "note": "Hardened mode aborts before pixel evaluation begins",
                   "slot": "Parser Status",
                   "value": "Stack Exhaustion Risk (Baseline)"
                 }

@@ -183,7 +183,7 @@
                   "value": "HIT → 1"
                 },
                 {
-                  "note": "Logical inversion verified: NOT(0) = 1",
+                  "note": "Logical inversion result: NOT(0) = 1",
                   "slot": "Decoded Gate Output",
                   "value": "1 (TRUE)"
                 },
@@ -327,7 +327,7 @@
                   "value": "MISS → 0"
                 },
                 {
-                  "note": "Universal gate verified: NAND(1, 1) = 0",
+                  "note": "Universal gate result: NAND(1, 1) = 0",
                   "slot": "Decoded Gate Output",
                   "value": "0 (FALSE)"
                 },
@@ -360,7 +360,7 @@
         "title": "Cache-Residency Encoding & Transient Windows Beyond TSX"
       },
       {
-        "body": "Monotonic operations such as OR or AND arise naturally in speculative execution because a transient load can readily bring an output address into cache whenever an input triggers it. The formal obstacle to functional completeness is logical inversion (NOT): the gate must fetch the output line into cache if and only if the input line is *absent*. Wang et al. solved this cleanly by exploiting a controlled latency race inside the transient window. If the branch predicate (or exception resolution) depends on reading the input wire, an uncached input (0) stalls resolution for tens or hundreds of cycles, giving a speculative load enough time to fetch the output line into cache (1). Conversely, a cached input (1) resolves the misprediction quickly, squashing the pipeline before the output fetch can complete and leaving the output uncached (0). Their redesigned NOT construction runs roughly an order of magnitude faster than prior TSX-based implementations, and combining NOT with conjunctive gates yields universal NAND logic.",
+        "body": "Monotonic operations such as OR or AND arise naturally in speculative execution because a transient load can readily bring an output address into cache whenever an input triggers it. The formal obstacle to functional completeness is logical inversion (NOT): the gate must fetch the output line into cache if and only if the input line is *absent*. Wang et al. solved this by using a controlled latency race inside the transient window. If the branch predicate (or exception resolution) depends on reading the input wire, an uncached input (0) stalls resolution for tens or hundreds of cycles, giving a speculative load enough time to fetch the output line into cache (1). Conversely, a cached input (1) resolves the misprediction quickly, squashing the pipeline before the output fetch can complete and leaving the output uncached (0). Their redesigned NOT construction runs roughly an order of magnitude faster than prior TSX-based implementations, and combining NOT with conjunctive gates yields universal NAND logic.",
         "code": "Conceptual Latency Race for Transient NOT(In) -> Out\n----------------------------------------------------\nCase In = 0 (Line_In uncached / slow miss):\n  t=0   : predicate loads Line_In (cache miss -> stalls ~100+ cycles)\n  t=10  : speculative path fetches Line_Out into L1 cache [Out = 1]\n  t=120 : predicate resolves -> pipeline squashed (Line_Out stays cached)\n\nCase In = 1 (Line_In cached / fast hit):\n  t=0   : predicate loads Line_In (L1 hit -> resolves in ~4 cycles)\n  t=6   : misprediction detected -> pipeline squashed early\n  t=7   : speculative fetch of Line_Out never allocates [Out = 0]",
         "title": "Inversion Without Architectural Branches: The Racing NOT Gate"
       },

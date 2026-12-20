@@ -29,7 +29,7 @@ export function initHero({ onFilterByPower }) {
 
     const cur = SPECTRUM_NODES[activeIdx];
     const btnLabel = cur.power === 'Zero Weirdness'
-      ? 'Explore Modern Defense Stack & LangSec ↓'
+      ? 'Explore LangSec & Defense Stack ↓'
       : `Filter Catalog to "${cur.power}" ↓`;
 
     document.getElementById('spectrumReadout').innerHTML = `

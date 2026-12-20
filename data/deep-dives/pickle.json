@@ -315,7 +315,7 @@
         "title": "1. The Pickle Machine: Stack, Memo, and Protocols 0–5"
       },
       {
-        "body": "From a formal language-theoretic perspective, the Pickle Machine exhibits a striking computational discontinuity. Examined in isolation, its 68-opcode ISA contains no conditional branch instruction and no backward jump; every opcode advances the program counter strictly forward through the byte stream until STOP is reached. A pure subset restricted to literal pushes, container builders, and memo references is strictly terminating and non-Turing-complete—merely a straight-line DAG builder. The weird-machine threshold is crossed the moment object-reconstruction opcodes (GLOBAL, STACK_GLOBAL, REDUCE, BUILD, NEWOBJ, NEWOBJ_EX, INST, OBJ) bridge the stack machine into the host Python interpreter. Because find_class(module, name) can resolve arbitrary importable callables and REDUCE invokes them with attacker-supplied arguments, a single straight-line pickle stream can bootstrap any computation expressible in Python—collapsing the LangSec boundary between input validation and program execution.",
+        "body": "From a formal language-theoretic perspective, the Pickle Machine exhibits a sharp computational discontinuity. Examined in isolation, its 68-opcode ISA contains no conditional branch instruction and no backward jump; every opcode advances the program counter strictly forward through the byte stream until STOP is reached. A pure subset restricted to literal pushes, container builders, and memo references is strictly terminating and non-Turing-complete—merely a straight-line DAG builder. The weird-machine threshold is crossed the moment object-reconstruction opcodes (GLOBAL, STACK_GLOBAL, REDUCE, BUILD, NEWOBJ, NEWOBJ_EX, INST, OBJ) bridge the stack machine into the host Python interpreter. Because find_class(module, name) can resolve arbitrary importable callables and REDUCE invokes them with attacker-supplied arguments, a single straight-line pickle stream can bootstrap any computation expressible in Python—collapsing the LangSec boundary between input validation and program execution.",
         "title": "2. Straight-Line Bytecode Meets a Turing-Complete Host"
       },
       {
@@ -338,7 +338,7 @@
     "paragraphs": [
       "Python's pickle module was introduced in 1995 (Python 1.2) by Guido van Rossum and the Python Software Foundation to solve a practical systems problem: persisting arbitrary in-memory Python object graphs—including shared references, cyclic containers, and user-defined class instances—to disk or across processes without requiring developers to hand-write a schema for every type. Rather than designing a passive tree format like JSON, Python's designers modeled serialization as a compact program for a built-in stack virtual machine, the Pickle Machine, whose instructions replay the exact steps needed to rebuild each object in memory.",
       "To support custom classes whose constructors enforce invariants or require specific initialization arguments, pickle introduced the __reduce__ protocol and object-construction opcodes such as GLOBAL, REDUCE, and BUILD. During deserialization, the Pickle Machine does not merely fill passive structs; it resolves named Python callables via Unpickler.find_class(module, name), invokes them with arguments assembled on its stack, and mutates object state via __setstate__ or attribute updates. Later revisions—including Protocol 2 (PEP 307 in Python 2.3), Protocol 4 (PEP 3154 in Python 3.4), and Protocol 5 (PEP 574 in Python 3.8)—expanded this virtual machine to 68 opcodes with framing, STACK_GLOBAL dynamic resolution, and zero-copy out-of-band buffers.",
-      "Python's official documentation explicitly warns that pickle is not secure and that untrusted pickle streams must never be loaded. Yet because pickle is built into the standard library and transparently serializes complex scientific and numerical structures, it became the de facto persistence layer across data-science and machine-learning ecosystems—most notably inside PyTorch .pt/.pth/.pkl model checkpoints—turning an internal developer convenience into one of the highest-impact deserialization weird machines in modern software supply chains."
+      "Python's official documentation explicitly warns that pickle is not secure and that untrusted pickle streams must never be loaded. Yet because pickle is built into the standard library and transparently serializes complex scientific and numerical structures, it became the de facto persistence layer across data-science and machine-learning ecosystems—especially inside PyTorch .pt/.pth/.pkl model checkpoints—turning an internal developer convenience into one of the highest-impact deserialization weird machines in modern software supply chains."
     ]
   },
   "relatedIds": [
@@ -349,7 +349,7 @@
   ],
   "securityAndHardening": {
     "heading": "Real-World Impact & LangSec Hardening",
-    "intro": "Python's pickle VM illustrates a central Language-Theoretic Security lesson: when a file format embeds an open-ended callable-invocation engine, security boundaries cannot be retrofitted cleanly by ad-hoc denylists. Both historical security research and modern AI/ML ecosystem shifts demonstrate how the community has moved from permissive unpickling toward static inspection and strictly non-executable formats.",
+    "intro": "Python's pickle VM illustrates a central Language-Theoretic Security lesson: when a file format embeds an open-ended callable-invocation engine, security boundaries cannot be retrofitted with ad-hoc denylists. Both historical security research and modern AI/ML ecosystem shifts demonstrate how the community has moved from permissive unpickling toward static inspection and strictly non-executable formats.",
     "mitigations": [
       {
         "detail": "Eliminate the Pickle Machine at trust boundaries by storing model weights and structured data in strictly declarative, non-executable formats—such as Hugging Face safetensors (fixed JSON metadata header + raw byte slices), JSON, CBOR, or Protocol Buffers—whose parsers cannot invoke host callables.",
@@ -367,7 +367,7 @@
         "name": "Pre-Load Bytecode Disassembly & AST Auditing (pickletools / Fickling)"
       },
       {
-        "detail": "If legacy workflows strictly require deserializing third-party pickled artifacts that cannot be converted to safetensors, perform conversion inside an ephemeral, network-isolated, unprivileged container or microVM, and export only verified numerical tensors across the trust boundary.",
+        "detail": "If legacy workflows strictly require deserializing third-party pickled artifacts that cannot be converted to safetensors, perform conversion inside an ephemeral, network-isolated, unprivileged container or microVM, and export only raw numerical tensors across the trust boundary.",
         "layer": "SANDBOX",
         "name": "Isolated Format-Conversion Sandboxing"
       }

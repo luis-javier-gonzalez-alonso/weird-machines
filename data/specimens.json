@@ -323,7 +323,7 @@
       "logic": "TinyEMU RISC-V CPU emulator in asm.js",
       "clock": "PDF JS execution loop & keyboard input"
     },
-    "useCases": "Proof that PDF readers effectively ship an entire OS-capable runtime.",
+    "useCases": "Shows that browser PDF viewers ship a runtime capable of booting an operating system.",
     "defenses": "Disable embedded PDF scripting and isolate PDF rendering.",
     "links": [
       {
@@ -811,7 +811,7 @@
     "weirdness": 5,
     "hook": "Automated generator of Stacks, Cavities, Parasites, Zippers, and dual-key AES-GCM ambiguous ciphertexts.",
     "summary": "Ange Albertini’s Mitra (2020) models file formats by start constraints and wrappers to automate PNG+PDF+ZIP polyglots; paired with USENIX Security 2022 key-commitment collision tools, it produces single AES-GCM ciphertexts that decrypt validly under two keys into distinct file formats.",
-    "explanation": "Solving one linear equation in GF(2^128) for a 16-byte GHASH fixup block forces one ciphertext and tag to verify cleanly for both a decoy and a secret file.",
+    "explanation": "Solving one linear equation in GF(2^128) for a 16-byte GHASH fixup block forces one ciphertext and tag to authenticate under both a decoy key and a second key.",
     "anatomy": {
       "memory": "Disjoint byte ranges + 16-byte GHASH fixup block",
       "logic": "Mitra layouts + GF(2^128) linear algebra",
@@ -1008,7 +1008,7 @@
       "logic": "Hardware fault-dispatch and stack-push side effects",
       "clock": "Continuous cascade of page faults and double faults"
     },
-    "useCases": "USENIX WOOT ’13 landmark proof that computation exists below the CPU instruction set.",
+    "useCases": "USENIX WOOT ’13 proof that universal computation exists below the CPU instruction set.",
     "defenses": "Hypervisor-enforced page-table and descriptor-table integrity (e.g., EPT/HVCI), running in x86-64 long mode (which drops hardware TSS task switching), and strict privilege isolation over MMU/IDT/GDT tables.",
     "links": [
       {
@@ -1475,7 +1475,7 @@
       "clock": "User mouse clicks on highlighted regions"
     },
     "useCases": "SIGBOVIK 2017 PPTXTM paper.",
-    "defenses": "Reminder that even \"macro-free\" Office files contain rich interactive state machines.",
+    "defenses": "Shows that even \"macro-free\" Office files contain complex interactive state machines.",
     "links": [
       {
         "label": "On the Turing Completeness of MS PowerPoint",
@@ -1532,7 +1532,7 @@
       "clock": "Forced turn progression with zero player decisions"
     },
     "useCases": "2019 arXiv paper proving Magic outcomes are formally undecidable.",
-    "defenses": "Proof that any sufficiently rich rulebook eventually invents a computer.",
+    "defenses": "Shows that a sufficiently expressive card rulebook can simulate a universal computer.",
     "links": [
       {
         "label": "Magic: The Gathering is Turing Complete",
@@ -1980,7 +1980,7 @@
       "logic": "Existing executable instruction gadgets ending in RET",
       "clock": "Each RET pops the next gadget address into the instruction pointer"
     },
-    "useCases": "Universal post-DEP exploitation primitive across x86, ARM, MIPS, and RISC-V; foundational archetype of weird-machine theory.",
+    "useCases": "Post-DEP exploitation technique across x86, ARM, MIPS, and RISC-V; canonical example of weird-machine execution.",
     "defenses": "ASLR, Pointer Authentication (PAC), Shadow Stacks (Intel CET), Control-Flow Integrity (CFI), memory-safe languages.",
     "links": [
       {
@@ -2252,7 +2252,7 @@
     "weirdness": 5,
     "hook": "A full stack-based programming language disguised as a printable document format—repeatedly breaking out of Ghostscript’s -dSAFER sandbox.",
     "summary": "PostScript is a Turing-complete stack language embedded behind PDF/EPS thumbnailers and ImageMagick delegates. Fixed CVEs (CVE-2018-16509, CVE-2023-36664, CVE-2024-29510) abused PostScript operators, pipe devices, and uniprint format strings to execute OS commands.",
-    "explanation": "Even under -dSAFER, Ghostscript exposes a rich interpreter with device hooks and dictionary manipulation; subtle logic bugs or format-string flaws (CVE-2024-29510, fixed in 10.03.1) let crafted PS/PDF files restore unrestricted operators or invoke %pipe% shell commands.",
+    "explanation": "Even under -dSAFER, Ghostscript exposes a full interpreter with device hooks and dictionary manipulation; logic bugs or format-string flaws (CVE-2024-29510, fixed in 10.03.1) let crafted PS/PDF files restore unrestricted operators or invoke %pipe% shell commands.",
     "anatomy": {
       "memory": "PostScript operand, dictionary, and execution stacks + device state",
       "logic": "Full stack-based PostScript VM operators and device parameter hooks",
@@ -3069,7 +3069,7 @@
     "power": "Turing-Complete",
     "origin": "Accidental",
     "weirdness": 4,
-    "hook": "A notoriously cryptic mail-routing config file whose recursive address-rewriting ruleset forms a full Turing machine.",
+    "hook": "A cryptic mail-routing config file whose recursive address-rewriting ruleset forms a full Turing machine.",
     "summary": "Sendmail’s configuration language (sendmail.cf) rewrites email addresses through pattern-matching rulesets that can recursively invoke themselves, accidentally creating a Markov-algorithm Turing machine inside an MTA config.",
     "explanation": "Rules match tokens in an email address buffer, substitute replacements, and loop until no rule applies—allowing arbitrary computation (including Turing machine simulators) hidden inside mail routing rules.",
     "anatomy": {
@@ -3943,7 +3943,7 @@
       "clock": "Strict left-to-right streaming pass terminating at 8-byte EOF marker"
     },
     "useCases": "Game engines, embedded displays, and LangSec reference example of fast lossless image coding without format bloat.",
-    "defenses": "Eliminates chunk/pointer parser differentials by design; pairs cleanly with Rust or Wuffs bounds checks.",
+    "defenses": "Eliminates chunk/pointer parser differentials by design and pairs well with Rust or Wuffs bounds checks.",
     "links": [
       {
         "label": "The Quite OK Image Format (QOI) Specification",

@@ -1,7 +1,7 @@
 {
   "architecture": {
     "heading": "Architecture of Apple’s 1991 TrueType Hinting VM",
-    "intro": "The TrueType bytecode engine embedded inside OpenType/TrueType rasterizers is a 32-bit stack-based virtual machine. Combined with OpenType Font Variations (fvar) and per-glyph outline geometry (glyf), its native hinting instructions map cleanly onto every primitive of a general-purpose processor and graphics pipeline.",
+    "intro": "The TrueType bytecode engine embedded inside OpenType/TrueType rasterizers is a 32-bit stack-based virtual machine. Combined with OpenType Font Variations (fvar) and per-glyph outline geometry (glyf), its native hinting instructions map directly onto every primitive of a general-purpose processor and graphics pipeline.",
     "isaTable": {
       "headers": [
         "Primitive",
@@ -96,7 +96,7 @@
                   "value": "{posX: 4096, posY: 8192, dir: 2048}"
                 },
                 {
-                  "note": "Storage Area allocation bound verified from maxp table",
+                  "note": "Storage Area allocation bound checked against maxp table",
                   "slot": "maxp.maxStorage",
                   "value": "64 slots"
                 },
@@ -227,7 +227,7 @@
             },
             {
               "detail": "A conceptual unbounded or overly deep recursive ray-march attempts to push past the interpreter’s maximum call-stack ceiling (e.g., 64 nested frames) or exceed its per-glyph instruction cap.",
-              "hardenedAbort": "Bounded interpreter (Rust Skrifa CallStack / hardened FreeType) aborts cleanly with CallStackOverflow / instruction-budget exceeded—preventing native stack exhaustion or renderer hangs.",
+              "hardenedAbort": "Bounded interpreter (Rust Skrifa CallStack / hardened FreeType) aborts with CallStackOverflow / instruction-budget exceeded—preventing native stack exhaustion or renderer hangs.",
               "kind": "compute",
               "op": "CALL Depth > VM Ceiling",
               "state": [
@@ -288,7 +288,7 @@
         "title": "The CPU/GPU Split: font-variation-settings & GETVARIATION"
       },
       {
-        "body": "Authoring a raycaster directly in raw TrueType assembly is notoriously error-prone because the 1991 instruction set imposes unusual arithmetic and control-flow constraints. Most arithmetic opcodes operate in 26.6 fixed-point representation: MUL computes (a * b) / 64, meaning unscaled small integers such as 1 * 4 silently truncate to 0 unless prescaled by 64. Furthermore, TrueType bytecode has no native WHILE loop construct; conditional iteration must be compiled into recursive FDEF subroutines invoked via CALL (gated by IF/ELSE/EIF), which in turn must stay under interpreter call-stack ceilings (roughly 64 nested frames in FreeType) and per-glyph instruction budgets. To make development tractable, 4RH1T3CT0R7 built a custom Python compiler (lexer, parser, and bytecode generator) that lowers a C-like DSL into 13 FDEF functions inside fpgm, producing a 6,580-byte doom.ttf binary.",
+        "body": "Authoring a raycaster directly in raw TrueType assembly is error-prone because the 1991 instruction set imposes unusual arithmetic and control-flow constraints. Most arithmetic opcodes operate in 26.6 fixed-point representation: MUL computes (a * b) / 64, meaning unscaled small integers such as 1 * 4 silently truncate to 0 unless prescaled by 64. TrueType bytecode also lacks a native WHILE loop; conditional iteration must be compiled into recursive FDEF subroutines invoked via CALL (gated by IF/ELSE/EIF), which in turn must stay under interpreter call-stack ceilings (roughly 64 nested frames in FreeType) and per-glyph instruction budgets. To make development tractable, 4RH1T3CT0R7 built a custom Python compiler (lexer, parser, and bytecode generator) that lowers a C-like DSL into 13 FDEF functions inside fpgm, producing a 6,580-byte doom.ttf binary.",
         "code": "; Conceptual fixed-point DDA stepping via recursive FDEF (real TrueType opcodes)\nPUSHB[0] 4          ; Function ID 4 (dda_step)\nFDEF                ; Begin subroutine definition in fpgm\n  ; Load ray state from Storage Area (RS), check map cell\n  ; Advance ray coordinates using 26.6 fixed-point ADD / MUL / DIV\n  IF                ; Wall not yet hit AND remaining step budget > 0\n    PUSHB[0] 4      ; Push own function ID\n    CALL            ; Recurse (bounded by VM call-stack limit)\n  EIF\nENDF",
         "title": "Recursive FDEF Raycasting & 26.6 Fixed-Point Constraints"
       },
@@ -346,7 +346,7 @@
       }
     ],
     "realWorldImpact": [
-      "CVE-2011-3402 (Duqu / Windows win32k.sys, patched in MS11-087, December 2011): A critical TrueType font parsing zero-day in the Windows kernel-mode graphics driver actively exploited via crafted Word documents to achieve Ring-0 code execution—a watershed incident motivating OS-level font sandboxing.",
+      "CVE-2011-3402 (Duqu / Windows win32k.sys, patched in MS11-087, December 2011): A critical TrueType font parsing zero-day in the Windows kernel-mode graphics driver actively exploited via crafted Word documents to achieve Ring-0 code execution—an incident that accelerated OS-level font sandboxing.",
       "CVE-2020-15999 (FreeType < 2.10.4, Chrome < 86.0.4240.111) & CVE-2025-27363 (FreeType ≤ 2.13.0): High-severity heap buffer overflows in C-based FreeType—including a 2020 zero-day in embedded PNG bitmap strikes (Load_SBit_Png) and a 2025 out-of-bounds write in TrueType GX and variable-font subglyph parsing—demonstrating the persistent vulnerability surface of C font parsers exposed to untrusted web typography.",
       "Chrome 133 Fontations/Skrifa Migration (2025) & Apple’s Swift TrueType VM Rewrite: Driven by the Rule of Two and recurring C memory-safety bugs, Google migrated Chrome’s font stack on Android, ChromeOS, and Linux from FreeType to memory-safe Rust (Skrifa/Fontations), while Apple rewrote its legacy C TrueType hinting VM into memory-safe Swift validated across 10 million fuzz-minimized PDFs."
     ]

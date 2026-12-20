@@ -84,7 +84,7 @@ function buildHtml(specimen) {
 
   <footer>
     <div class="container">
-      <strong>The Weird Machines Atlas</strong> · <a href="../index.html" style="text-decoration:underline;">Back to Atlas</a> · Verified primary-source field guide.
+      <strong>The Weird Machines Atlas</strong> · <a href="../index.html" style="text-decoration:underline;">Back to Atlas</a>
     </div>
   </footer>
 

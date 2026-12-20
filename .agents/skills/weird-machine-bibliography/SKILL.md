@@ -37,9 +37,10 @@ Machines Atlas. Every link must point to a real, canonical, verified source.
   `google.com/url`, URL shorteners like `bit.ly` or `t.co`).
 - **Always include full citation metadata**: `title`, `authors`, `year`,
   `venue`, `url`, `type`.
-- **Keep `links` and `bibliography` aligned**: The UI renders rich citations
+- **Keep `links` and `bibliography` aligned**: The UI renders full citations
   from `bibliography` in the specimen modal and quick-action pills on catalog
-  cards.
+  cards. Label the section simply "Bibliography" or "References" in public UI
+  (per `AGENTS.md`, do not write "Verified Bibliography").
 
 ## Validation
 

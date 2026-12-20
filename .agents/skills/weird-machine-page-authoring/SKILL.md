@@ -51,6 +51,11 @@ Each deep-dive page separates **verified content** from **shared presentation**:
 - **No Duplicated Unverified Links**: Do not add raw external URLs inside prose
   fields; all external references belong in the specimen's verified
   `bibliography[]` in `data/specimens.json`.
+- **Writing Style (`AGENTS.md`)**: Write plain, concrete technical prose. No
+  buzzwords ("landmark", "watershed", "cutting-edge", "robust", "cleanly",
+  "seamlessly"), no transitional filler ("Moreover", "Furthermore"), no
+  concluding summary paragraphs, and no meta-labels ("Verified Bibliography",
+  "Hands-On", "Zero external dependencies") in public UI headings or footers.
 
 ## Step-by-Step Procedure
 
