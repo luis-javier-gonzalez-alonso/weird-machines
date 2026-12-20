@@ -20,8 +20,8 @@
       <div class="nav-links">
         <a href="#top">Mental Model</a>
         <a href="#catalog">Weird Machines (<span id="navCatCount">54</span>)</a>
-        <a href="#timeline">Timeline</a>
         <a href="#defenses">LangSec &amp; Defenses</a>
+        <a href="#timeline">Timeline</a>
       </div>
       <div class="nav-actions">
         <button id="btnTheme" class="btn btn-sm" title="Toggle Light/Dark Theme">🌙 Dark</button>
@@ -45,6 +45,7 @@
             <div style="display:flex; flex-wrap:wrap; gap:10px;">
               <a href="#catalog" class="btn btn-primary">Browse 54 Weird Machines</a>
               <a href="#defenses" class="btn">Explore LangSec &amp; Defenses</a>
+              <a href="#timeline" class="btn">View Timeline</a>
             </div>
 
             <div class="stats-strip">
@@ -128,29 +129,7 @@
     </section>
 
     <!-- =========================================================================
-         SECTION 3: TIMELINE (1970–2026)
-         ========================================================================= -->
-    <section id="timeline">
-      <div class="container">
-        <div class="section-head">
-          <div>
-            <div class="section-kicker">Chronicle of Unintended Computation</div>
-            <h2 class="section-title">Weird Machines Timeline (1970–2026)</h2>
-            <p class="section-sub">From Conway’s Game of Life and ANSI C’s <code>%n</code> specifier to 2026 JPEG XL SHA-256 processors and dynamic NGINX heap exploitation. Click any milestone to inspect it.</p>
-          </div>
-          <div style="display:flex; flex-wrap:wrap; gap:6px;" id="eraFilters">
-            <button class="btn btn-sm btn-primary" data-era="all">All Eras</button>
-            <button class="btn btn-sm" data-era="early">1970–2005</button>
-            <button class="btn btn-sm" data-era="mid">2006–2019</button>
-            <button class="btn btn-sm" data-era="modern">2020–2026</button>
-          </div>
-        </div>
-        <div class="timeline-list" id="timelineList"></div>
-      </div>
-    </section>
-
-    <!-- =========================================================================
-         SECTION 4: LANGSEC & THE MODERN DEFENSE STACK (WITH ZERO-WEIRDNESS CARDS)
+         SECTION 3: LANGSEC & THE MODERN DEFENSE STACK (WITH ZERO-WEIRDNESS CARDS)
          ========================================================================= -->
     <section id="defenses">
       <div class="container">
@@ -203,31 +182,31 @@
           <h3>Five Pillars of Weird-Machine Defense</h3>
           <p>How each defensive layer disrupts mutable state, logic primitives, or feedback loops before untrusted data can compute.</p>
         </div>
-        <div class="defense-grid">
+        <div class="defense-grid defense-grid-5">
           <div class="card defense-card">
             <div class="defense-num">01 / LANGSEC FORMATS</div>
-            <h4 style="font-size:1rem; font-weight:800;">Canonical Minimal Formats</h4>
-            <p style="font-size:0.83rem; color:var(--ink-muted);">Replace chunked, pointer-chasing containers with single-pass fixed-layout formats that have zero metadata pointers or optional codecs—eliminating parser differentials at the spec level.</p>
+            <h4 style="font-size:0.96rem; font-weight:800;">Canonical Minimal Formats</h4>
+            <p style="font-size:0.8rem; color:var(--ink-muted);">Replace chunked, pointer-chasing containers with single-pass fixed-layout formats that have zero metadata pointers or optional codecs—eliminating parser differentials at the spec level.</p>
           </div>
           <div class="card defense-card">
             <div class="defense-num">02 / MEMORY SAFETY</div>
-            <h4 style="font-size:1rem; font-weight:800;">Rust &amp; Formally Verified Decoders</h4>
-            <p style="font-size:0.83rem; color:var(--ink-muted);">Prevent memory-corruption breakouts (like JBIG2’s heap expansion) using Rust parsers (Skrifa/Fontations, Chromium PNG/BMP) or compile-time bounds-proved <strong>Wuffs</strong> codecs.</p>
+            <h4 style="font-size:0.96rem; font-weight:800;">Rust &amp; Formally Verified Decoders</h4>
+            <p style="font-size:0.8rem; color:var(--ink-muted);">Prevent memory-corruption breakouts (like JBIG2’s heap expansion) using Rust parsers (Skrifa/Fontations, Chromium PNG/BMP) or compile-time bounds-proved <strong>Wuffs</strong> codecs.</p>
           </div>
           <div class="card defense-card">
             <div class="defense-num">03 / ISOLATION</div>
-            <h4 style="font-size:1rem; font-weight:800;">Disposable Sandboxes</h4>
-            <p style="font-size:0.83rem; color:var(--ink-muted);">Confine complex legacy parsers inside privilege-stripped microVMs, browser site-isolation processes, or hardened message sandboxes so even a parser compromise cannot reach user secrets.</p>
+            <h4 style="font-size:0.96rem; font-weight:800;">Disposable Sandboxes</h4>
+            <p style="font-size:0.8rem; color:var(--ink-muted);">Confine complex legacy parsers inside privilege-stripped microVMs, browser site-isolation processes, or hardened message sandboxes so even a parser compromise cannot reach user secrets.</p>
           </div>
           <div class="card defense-card">
             <div class="defense-num">04 / FLATTENING (CDR)</div>
-            <h4 style="font-size:1rem; font-weight:800;">Content Disarm &amp; Reconstruction</h4>
-            <p style="font-size:0.83rem; color:var(--ink-muted);">Rasterize untrusted PDFs and Office files to raw pixels inside network-less throwaway containers (<strong>Dangerzone</strong>), incinerating hidden VMs, JBIG2 streams, font bytecode, and scripts.</p>
+            <h4 style="font-size:0.96rem; font-weight:800;">Content Disarm &amp; Reconstruction</h4>
+            <p style="font-size:0.8rem; color:var(--ink-muted);">Rasterize untrusted PDFs and Office files to raw pixels inside network-less throwaway containers (<strong>Dangerzone</strong>), incinerating hidden VMs, JBIG2 streams, font bytecode, and scripts.</p>
           </div>
           <div class="card defense-card">
             <div class="defense-num">05 / VERIFIERS &amp; HARDENING</div>
-            <h4 style="font-size:1rem; font-weight:800;">Static Verifiers &amp; Libc Hardening</h4>
-            <p style="font-size:0.83rem; color:var(--ink-muted);">Reject unbounded loops and invalid memory accesses pre-execution (<strong>eBPF Verifier</strong>), disable <code>%n</code> in libc, enforce <code>_FORTIFY_SOURCE</code>, and deploy hardware CET/PAC/MTE.</p>
+            <h4 style="font-size:0.96rem; font-weight:800;">Static Verifiers &amp; Libc Hardening</h4>
+            <p style="font-size:0.8rem; color:var(--ink-muted);">Reject unbounded loops and invalid memory accesses pre-execution (<strong>eBPF Verifier</strong>), disable <code>%n</code> in libc, enforce <code>_FORTIFY_SOURCE</code>, and deploy hardware CET/PAC/MTE.</p>
           </div>
         </div>
 
@@ -237,6 +216,28 @@
           <p>Real-world defensive engineering specimens engineered specifically to refuse weird computation. Click any card for full anatomy, how it works, verified citations, and deep-dive labs.</p>
         </div>
         <div class="catalog-grid" id="defenseSpecimensGrid"></div>
+      </div>
+    </section>
+
+    <!-- =========================================================================
+         SECTION 4: TIMELINE (1970–2026)
+         ========================================================================= -->
+    <section id="timeline">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="section-kicker">Chronicle of Unintended Computation</div>
+            <h2 class="section-title">Weird Machines Timeline (1970–2026)</h2>
+            <p class="section-sub">From Conway’s Game of Life and ANSI C’s <code>%n</code> specifier to 2026 JPEG XL SHA-256 processors and dynamic NGINX heap exploitation. Click any milestone to inspect it.</p>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:6px;" id="eraFilters">
+            <button class="btn btn-sm btn-primary" data-era="all">All Eras</button>
+            <button class="btn btn-sm" data-era="early">1970–2005</button>
+            <button class="btn btn-sm" data-era="mid">2006–2019</button>
+            <button class="btn btn-sm" data-era="modern">2020–2026</button>
+          </div>
+        </div>
+        <div class="timeline-list" id="timelineList"></div>
       </div>
     </section>
   </main>

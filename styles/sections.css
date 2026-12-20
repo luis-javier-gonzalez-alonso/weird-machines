@@ -235,6 +235,10 @@
 }
 
 .defense-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
+.defense-grid-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.defense-grid-5 .defense-card { padding: 15px; }
+@media (max-width: 980px) { .defense-grid-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .defense-grid-5 { grid-template-columns: 1fr; } }
 .defense-card { padding: 18px; display: flex; flex-direction: column; gap: 8px; }
 .defense-num { font-family: var(--font-mono); font-size: 0.72rem; font-weight: 800; color: var(--cat-defenses); }
 
