@@ -16,6 +16,14 @@ const BANNED_HOSTS = [
   'goo.gl',
 ];
 
+function isPrivateOrUnsafeHost(hostname) {
+  const h = hostname.toLowerCase();
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return true;
+  if (h === '::1' || h.startsWith('[') || h.includes(':')) return true;
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(h)) return true;
+  return false;
+}
+
 const specimens = JSON.parse(fs.readFileSync(specimensPath, 'utf8'));
 const errors = [];
 const allUrls = new Map();
@@ -39,6 +47,9 @@ for (const s of specimens) {
     }
     if (BANNED_HOSTS.some((h) => parsed.hostname === h || parsed.hostname.endsWith('.' + h))) {
       errors.push(`[${s.id}] bibliography[${i}] banned redirect/shortener URL: ${entry.url}`);
+    }
+    if (isPrivateOrUnsafeHost(parsed.hostname)) {
+      errors.push(`[${s.id}] bibliography[${i}] private/local/IP host rejected: ${entry.url}`);
     }
     if (perSpecimenUrls.has(entry.url)) {
       errors.push(`[${s.id}] duplicate URL in bibliography: ${entry.url}`);

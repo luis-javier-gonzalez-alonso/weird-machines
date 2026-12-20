@@ -7,7 +7,7 @@ Contributions of new weird machines, anti-weird defenses, labs, and corrections 
 1. Click **+ Contribute a Weird Machine** on the website (or open a new issue using the **Submit a Weird Machine** template on GitHub).
 2. Provide the machine name, category, core mechanism, and at least one primary reference URL (paper, CVE advisory, specification, repository, or author write-up).
 3. A maintainer reviews the submission and applies the `approve-agent` label.
-4. The GitHub Actions workflow (`.github/workflows/process-specimen-submission.yml`) runs Gemini CLI using the repository's `AGENTS.md` rules and `.agents/skills/` workflows to fact-check the claims, verify bibliography URLs, add the entry (and a deep-dive page if high priority), run all validators, and open a pull request for review.
+4. The GitHub Actions workflow (`.github/workflows/process-specimen-submission.yml`) runs Gemini CLI without shell execution or persisted GitHub credentials, enforces a deterministic file-allowlist and append-only diff gate (`.github/scripts/verify_submission_diff.mjs`), scaffolds any new deep-dive page deterministically (`.github/scripts/sync_atlas_metadata.mjs`), verifies all bibliography URLs live, and opens a **Draft Pull Request** with a domain-scrutiny summary for maintainer review.
 
 ## Option 2: Open a Pull Request Directly
 
