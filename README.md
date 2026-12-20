@@ -24,6 +24,7 @@ weird-machines/
 │   ├── ISSUE_TEMPLATE/
 │   │   └── specimen-submission.yml # Structured GitHub Issue form for new submissions
 │   └── workflows/
+│       ├── deploy-pages.yml        # Builds _site/ and deploys to GitHub Pages on push to main
 │       ├── process-specimen-submission.yml # Maintainer-approved Gemini CLI issue-to-PR workflow
 │       └── validate-atlas.yml      # Pull-request validation CI
 ├── AGENTS.md                       # Writing style rules (plain prose, no meta-labels)
@@ -83,6 +84,14 @@ weird-machines/
     ├── weird-machine-bibliography/ # Mandatory primary-source bibliography & live URL checker
     └── weird-machine-page-authoring/ # Deep-dive chapter schema, page scaffolder & validator
 ```
+
+## Deploying to GitHub Pages
+
+The repository includes [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml) and `.nojekyll`. On every push to `main`, the workflow packages only the public files (`index.html`, `assets/`, `styles/`, `src/`, `data/`, `pages/`, `guides/`) into `_site/`—leaving internal files (`AGENTS.md`, `docs/`, `.agents/`, `.github/`) out of the published site.
+
+1. Push the repository to GitHub.
+2. In your GitHub repository, open **Settings → Pages → Build and deployment** and set **Source** to **GitHub Actions**.
+3. Push to `main` (or trigger **Actions → Deploy to GitHub Pages → Run workflow**). Your site will publish at `https://<owner>.github.io/<repo>/`.
 
 ## Validation Commands
 

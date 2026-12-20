@@ -1,6 +1,6 @@
 // Set this to your GitHub "owner/repo" slug (e.g. "javi/weird-machines").
 // When left empty, it auto-detects "<owner>/<repo>" on *.github.io deployments.
-export const GITHUB_REPO = '';
+export const GITHUB_REPO = 'luis-javier-gonzalez-alonso/weird-machines';
 
 export function getGitHubRepo() {
   if (GITHUB_REPO && GITHUB_REPO.includes('/')) {
