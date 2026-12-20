@@ -1,0 +1,331 @@
+{
+  "architecture": {
+    "heading": "The Verified Abstract Machine Architecture",
+    "intro": "The Linux eBPF execution model pairs a deliberately minimal 64-bit register machine (standardized in RFC 9669) with an in-kernel static abstract interpreter (bpf_check()). Every register, stack byte, map pointer, and control-flow edge is statically typed and bounded before the kernel's JIT compiler emits native machine instructions.",
+    "isaTable": {
+      "headers": [
+        "Primitive",
+        "Host Mechanism",
+        "How It Works"
+      ],
+      "rows": [
+        [
+          "Register File & Types",
+          "11 64-bit registers (r0–r10) + struct bpf_reg_state",
+          "RFC 9669 defines return register r0, argument/scratch registers r1–r5, callee-saved r6–r9, and read-only frame pointer r10. The verifier tags every register with a strict type (NOT_INIT, SCALAR_VALUE, PTR_TO_CTX, PTR_TO_MAP_VALUE, PTR_TO_STACK, PTR_TO_PACKET) and rejects uninitialized reads or pointer leaks."
+        ],
+        [
+          "Bounded Stack & Maps",
+          "512-byte per-frame stack & kernel-managed BPF maps",
+          "Stack offsets relative to read-only r10 are restricted to [-512, -1] per frame, with every byte tracked as SPILL, MISC, ZERO, or INVALID. Persistent or larger data structures live in typed BPF maps whose value pointers carry exact verified byte sizes."
+        ],
+        [
+          "Scalar Range & Bitwise Domain",
+          "64/32-bit intervals + tristate numbers (tnum)",
+          "For each SCALAR_VALUE register, bpf_reg_state tracks signed/unsigned 64-bit and 32-bit intervals (smin/smax, umin/umax, s32/u32 bounds) alongside a tnum (var_off) encoding every bit as known 0, known 1, or unknown (µ) to tighten offset bounds across arithmetic and bitmasks."
+        ],
+        [
+          "Control-Flow & Loop Bounding",
+          "CFG analysis, bounded loops (Linux 5.3+), bpf_loop() (5.17+)",
+          "Originally restricted to acyclic DAGs (Linux 3.18), the verifier permits back-edges only when symbolic exploration proves termination within the 1,000,000-instruction analysis cap (Linux 5.2+). The bpf_loop() helper delegates bounded iteration (up to 2^23 iterations) to kernel code so the callback is verified once."
+        ],
+        [
+          "State Pruning & Liveness",
+          "Abstract-state equivalence cache at CFG join points",
+          "To curb exponential path explosion across branches, the verifier caches verified register and stack states at jump targets and prunes subsequent paths whose abstract state is subsumed by a previously proven safe state, guided by register liveness and precision tracking."
+        ],
+        [
+          "Nullability & Packet Guards",
+          "Branch-refined pointer types (PTR_TO_MAP_VALUE_OR_NULL)",
+          "Map lookups yield nullable pointers that cannot be dereferenced until a conditional branch proves non-NULL. Likewise, packet pointers require an explicit comparison against data_end before the verifier widens the accessible packet range for loads or stores."
+        ]
+      ]
+    }
+  },
+  "id": "ebpf",
+  "kicker": "Deep-Dive Chapter · Anti-Weird Formats & Static Verification",
+  "lab": {
+    "description": "Step through how the Linux eBPF verifier tracks register types, scalar intervals (umin/umax and tnum var_off), and loop bounds across bytecode instructions. Switch between an unverified naive pass (baseline) and strict verifier enforcement (hardened) to observe how unsafe memory offsets and unbounded loops are rejected before execution.",
+    "stepperConfig": {
+      "modeLabel": "Verifier Enforcement",
+      "modes": [
+        {
+          "id": "baseline",
+          "label": "Unverified / Naive Pass (Baseline)"
+        },
+        {
+          "id": "hardened",
+          "label": "Strict eBPF Verifier (Hardened)"
+        }
+      ],
+      "presets": [
+        {
+          "id": "map-bounds-check",
+          "name": "Map Lookup & Scalar Bounds Check",
+          "steps": [
+            {
+              "detail": "The helper returns either a pointer to a 16-byte map value or NULL. The verifier marks r0 as nullable PTR_TO_MAP_VALUE_OR_NULL and invalidates caller-saved scratch registers r1–r5.",
+              "kind": "read",
+              "op": "CALL bpf_map_lookup_elem",
+              "state": [
+                {
+                  "note": "Nullable pointer to 16-byte map value; dereference forbidden until checked",
+                  "slot": "r0 (return)",
+                  "value": "PTR_TO_MAP_VALUE_OR_NULL (size=16)"
+                },
+                {
+                  "note": "Caller-saved scratch registers clobbered after helper call",
+                  "slot": "r1–r5",
+                  "value": "NOT_INIT"
+                },
+                {
+                  "note": "Read-only frame pointer anchored to 512-byte stack frame",
+                  "slot": "r10 (fp)",
+                  "value": "PTR_TO_STACK (off=0)"
+                }
+              ]
+            },
+            {
+              "detail": "A conditional branch handles the NULL case. Along the fall-through edge, the verifier refines r0 to a non-null map pointer with fixed offset 0 and verified value size 16 bytes.",
+              "kind": "control",
+              "op": "JEQ r0, 0, exit_null",
+              "state": [
+                {
+                  "note": "Proven non-NULL on fall-through path; safe for offsets in [0, 15]",
+                  "slot": "r0 (refined)",
+                  "value": "PTR_TO_MAP_VALUE (off=0, max=16)"
+                },
+                {
+                  "note": "Single execution path active after pruning NULL exit branch",
+                  "slot": "verifier_path",
+                  "value": "fall-through (non-NULL)"
+                }
+              ]
+            },
+            {
+              "detail": "The program loads a 32-bit untrusted offset from context into callee-saved register r6. Because no range guard has executed yet, the verifier assigns the widest 32-bit unsigned interval and an all-unknown tnum mask.",
+              "kind": "read",
+              "op": "LDX r6, [ctx + user_off]",
+              "state": [
+                {
+                  "note": "Non-null base pointer into 16-byte map value",
+                  "slot": "r0",
+                  "value": "PTR_TO_MAP_VALUE (off=0, max=16)"
+                },
+                {
+                  "note": "Untrusted scalar; all 32 low bits unknown (µ)",
+                  "slot": "r6 (offset)",
+                  "value": "SCALAR_VALUE u32=[0, 4294967295] var_off=(0, 0xffffffff)"
+                }
+              ]
+            },
+            {
+              "detail": "The program adds unchecked scalar r6 directly to pointer r0 without first clamping r6 via a conditional branch (such as JGT r6, 8, exit). The pointer's symbolic variable offset inherits r6's unbounded range, exceeding the 16-byte map boundary.",
+              "kind": "compute",
+              "op": "ADD r0, r6 (No Bounds Guard)",
+              "state": [
+                {
+                  "note": "Pointer offset upper bound (4294967295) exceeds map value_size (16)",
+                  "slot": "r0 (derived ptr)",
+                  "value": "PTR_TO_MAP_VALUE umin=0 umax=4294967295 var_off=(0, 0xffffffff)"
+                },
+                {
+                  "note": "Missing upper-bound comparison leaves pointer safety unprovable",
+                  "slot": "bounds_status",
+                  "value": "UNBOUNDED_OFFSET"
+                }
+              ]
+            },
+            {
+              "detail": "Without static verification, the CPU dereferences r0 at an arbitrary offset past the map buffer. Under strict eBPF verification, the program is rejected at load time before JIT compilation or kernel execution can occur.",
+              "hardenedAbort": "VERIFIER REJECT (-EACCES): R0 unbounded memory access (umax=4294967295 > map value_size 16). Add an explicit conditional scalar bound (e.g., if r6 > 8 goto exit) before dereferencing.",
+              "kind": "read",
+              "op": "LDX r7, [r0 + 0] (Dereference)",
+              "state": [
+                {
+                  "note": "Out-of-bounds read executes if verification is bypassed",
+                  "slot": "memory_access",
+                  "value": "READ [map_base + user_off] (UNCHECKED)"
+                },
+                {
+                  "note": "Verifier refuses program prior to execution in hardened mode",
+                  "slot": "load_result",
+                  "value": "UNSAFE_OOB_LOAD"
+                }
+              ]
+            }
+          ],
+          "summary": "Traces how bpf_check() refines nullable map pointers and scalar intervals (umin/umax + tnum) to reject an unguarded out-of-bounds memory dereference at load time."
+        },
+        {
+          "id": "bounded-loop-verification",
+          "name": "Halting Trade-off: Unbounded Back-Edge",
+          "steps": [
+            {
+              "detail": "Initializes loop counter r6 to exact constant 0. The verifier records both the tight scalar interval [0, 0] and the initial abstract state at the loop header.",
+              "kind": "compute",
+              "op": "MOV r6, 0 (Init Counter)",
+              "state": [
+                {
+                  "note": "Exact constant scalar tracked via interval and tnum",
+                  "slot": "r6 (counter)",
+                  "value": "SCALAR_VALUE umin=0 umax=0 var_off=(0, 0)"
+                },
+                {
+                  "note": "Cumulative verified instructions well below 1,000,000 limit",
+                  "slot": "insns_processed",
+                  "value": "1 / 1,000,000"
+                }
+              ]
+            },
+            {
+              "detail": "Loads an untrusted 64-bit iteration limit into r7 from input data. Without a constant upper-bound clamp, r7's abstract interval spans the entire 64-bit unsigned range.",
+              "kind": "read",
+              "op": "LDX r7, [ctx + runtime_limit]",
+              "state": [
+                {
+                  "note": "Loop index starts at 0",
+                  "slot": "r6 (counter)",
+                  "value": "SCALAR_VALUE umin=0 umax=0"
+                },
+                {
+                  "note": "Unbounded scalar limit prevents static iteration upper bound",
+                  "slot": "r7 (limit)",
+                  "value": "SCALAR_VALUE umin=0 umax=18446744073709551615"
+                }
+              ]
+            },
+            {
+              "detail": "Increments r6 inside the loop body. The verifier symbolically advances r6 across iterations, updating its abstract state and incrementing the analyzed-instruction counter.",
+              "kind": "compute",
+              "op": "ADD r6, 1 (Loop Body)",
+              "state": [
+                {
+                  "note": "Counter advances each symbolic iteration without reaching a static cap",
+                  "slot": "r6 (counter)",
+                  "value": "SCALAR_VALUE umin=1 umax=1 (then 2, 3, ...)"
+                },
+                {
+                  "note": "Each unpruned iteration consumes verifier complexity budget",
+                  "slot": "insns_processed",
+                  "value": "Growing monotonically per back-edge"
+                }
+              ]
+            },
+            {
+              "detail": "Backward jump branches to the loop header while r6 < r7. Because r7 is unbounded and r6 mutates every iteration, visited states fail equivalence pruning and the verifier cannot statically prove termination within the 1,000,000-instruction complexity budget.",
+              "hardenedAbort": "VERIFIER REJECT (-E2BIG / -EINVAL): Loop termination unprovable—runtime bound r7 is unbounded and analyzed instructions exceed BPF_COMPLEXITY_LIMIT_INSNS (1,000,000). Clamp r7 to a small constant bound or refactor with bpf_loop().",
+              "kind": "control",
+              "op": "JLT r6, r7, loop_body (Back-Edge)",
+              "state": [
+                {
+                  "note": "Distinct r6 values prevent state-pruning convergence at loop header",
+                  "slot": "pruning_cache",
+                  "value": "CACHE_MISS (state not subsumed)"
+                },
+                {
+                  "note": "Verifier complexity cap exhausted before proving loop exit",
+                  "slot": "termination_proof",
+                  "value": "UNDECIDED / BUDGET_EXCEEDED"
+                }
+              ]
+            },
+            {
+              "detail": "Without load-time termination enforcement, a large runtime r7 traps the kernel execution context in a non-terminating spin. By refusing general Turing completeness, the eBPF verifier guarantees that accepted programs halt in bounded time.",
+              "kind": "control",
+              "op": "Kernel Spin (Non-Terminating Loop)",
+              "state": [
+                {
+                  "note": "Unbounded iteration stalls kernel thread if loaded unverified",
+                  "slot": "execution_clock",
+                  "value": "UNBOUNDED (halting not guaranteed)"
+                },
+                {
+                  "note": "Hardened verifier blocked the back-edge before program load",
+                  "slot": "safety_invariant",
+                  "value": "VIOLATED_IN_BASELINE"
+                }
+              ]
+            }
+          ],
+          "summary": "Illustrates the Halting Problem trade-off: why an input-dependent backward jump without a provable upper bound fails static verification and requires bounded loops or bpf_loop()."
+        }
+      ]
+    },
+    "title": "Interactive eBPF Verifier Symbolic State Tracker",
+    "type": "stepper"
+  },
+  "mechanics": {
+    "heading": "Step-by-Step Verification Mechanics & Theoretical Boundaries",
+    "subsections": [
+      {
+        "body": "When userspace submits bytecode via the bpf() system call, bpf_check() performs structural validation followed by path-sensitive abstract interpretation over the program's control-flow graph (CFG). The structural pass decodes RFC 9669 instructions, checks jump-target alignment and bounds, verifies helper signatures, and rejects malformed or unreachable control transfers. The abstract-interpretation pass then walks feasible paths while maintaining a symbolic bpf_verifier_state for the 11 registers and 512-byte stack frames. At every conditional branch, the verifier forks the abstract state and narrows the register's signed/unsigned intervals (smin/smax, umin/umax, and 32-bit subregister equivalents) together with its tristate bitwise abstraction (tnum, stored in var_off). To prevent exponential blowup across sequential branches, is_state_visited() caches previously verified safe states at CFG join points and prunes any newly arriving state that is logically contained within a cached safe state, using register liveness and precision backtracking to discard irrelevant scalar details while preserving safety-critical bounds.",
+        "code": "# Conceptual bpf_reg_state narrowing across a bounds guard:\n# Before branch:  r6 = SCALAR_VALUE(umin=0, umax=0xffffffff, var_off=(0x0, 0xffffffff))\n# Instruction:    if r6 > 15 goto drop_path\n#\n# Fall-through:   r6 = SCALAR_VALUE(umin=0, umax=15,         var_off=(0x0, 0x0000000f))\n#                 r0 = PTR_TO_MAP_VALUE(size=32) + r6  => verified offset in [0, 15] < 32  [SAFE]\n# Taken branch:   r6 = SCALAR_VALUE(umin=16, umax=0xffffffff) -> exits without dereference [SAFE]",
+        "title": "Inside bpf_check(): CFG Analysis, Interval/tnum Tracking, and State Pruning"
+      },
+      {
+        "body": "The Linux eBPF verifier illustrates an evolving engineering boundary between expressiveness and static decidability. In Linux 3.18 (2014), the verifier forbade all backward jumps—forcing every CFG to be a strict Directed Acyclic Graph (DAG)—and limited programs to 4,096 instructions, which compelled compilers to fully unroll loops. Linux 5.2 expanded the cumulative analyzed-instruction budget to 1,000,000 instructions, and Linux 5.3 lifted the strict DAG rule by introducing bounded loops: back-edges became legal provided the verifier could prove finite termination via symbolic exploration and state pruning within the instruction budget. Linux 5.17 further decoupled iteration from CFG explosion via the bpf_loop() helper, offloading the loop counter (capped at 2^23 iterations) into trusted kernel code so the verifier analyzes the loop callback once. In parallel, academic work demonstrated alternative static-analysis foundations: PREVAIL (Gershuni et al., PLDI 2019) replaced path-sensitive exploration with polynomial-time abstract interpretation over the relational Zone domain (tracking linear difference constraints of the form R_i - R_j <= c), natively handling loops without path explosion and later serving as the verifier for eBPF-for-Windows.",
+        "title": "From Strict DAGs (Linux 3.18) to Bounded Loops (Linux 5.3+), bpf_loop(), and PREVAIL"
+      },
+      {
+        "body": "In abstract interpretation, soundness requires that every concrete machine state s reachable during execution belongs to the concretization γ(a) of the verifier's abstract state a. Whenever a transfer function in kernel/bpf/verifier.c under-approximates the true set of reachable values—for example, when synchronizing 32-bit ALU32 subregister bounds with 64-bit intervals or intersecting bitwise tnum masks—the verifier can conclude that a register is provably zero or tightly bounded while concrete CPU execution produces a non-zero offset. That discrepancy transforms a statically accepted program into a kernel-space memory corruption primitive: the weird machine eliminated from the eBPF ISA re-emerges inside the soundness gap between the verifier's abstract semantics and the processor's concrete semantics. Verifying the verifier itself via formal methods has therefore become a central LangSec frontier.",
+        "code": "Soundness invariant required for every BPF opcode f and abstract transfer f#:\n  ∀ concrete state s ∈ γ(a):   f(s) ∈ γ(f#(a))\n\nSoundness violation (under-approximation):\n  Verifier infers:  r_off ∈ [0, 0]        (approves pointer addition & memory access)\n  Runtime executes: r_off = 0x1000        (concrete CPU accesses beyond map/stack bound)",
+        "title": "When the Verifier Breaks: Abstract-Interpretation Soundness Bugs as Meta-Weird Machines"
+      }
+    ]
+  },
+  "originStory": {
+    "callout": {
+      "body": "By Rice's Theorem and the Halting Problem, no sound and complete static analyzer can decide memory safety and termination for arbitrary Turing-complete code. Linux eBPF resolves this impasse by restricting the accepted language: bytecode must be provably memory-safe and terminating under abstract interpretation within a finite analysis budget, rejecting even benign programs whose safety cannot be statically established.",
+      "title": "The Halting-Problem Bargain"
+    },
+    "codeExample": {
+      "caption": "Minimal RFC 9669-style eBPF packet guard: the verifier requires an explicit data + offset <= data_end check before permitting a packet read",
+      "code": "; r1 = PTR_TO_CTX (packet metadata)\nr2 = *(u32 *)(r1 + 0)     ; r2 = data     (PTR_TO_PACKET, range=0)\nr3 = *(u32 *)(r1 + 4)     ; r3 = data_end (PTR_TO_PACKET_END)\nr4 = r2\nr4 += 8                   ; r4 = data + 8\nif r4 > r3 goto drop      ; Verifier widens r2 packet range to 8 bytes on fall-through\nr0 = *(u64 *)(r2 + 0)     ; Verified safe load within [data, data + 8)\nexit\ndrop:\nr0 = 0\nexit"
+    },
+    "heading": "Why the Kernel Refuses Turing Completeness",
+    "paragraphs": [
+      "Introduced by Alexei Starovoitov in Linux 3.18 (2014) and later standardized in the IETF's RFC 9669 (2024, edited by Dave Thaler), extended Berkeley Packet Filter (eBPF) evolved classic packet-filtering bytecode into a 64-bit in-kernel virtual machine for networking, observability, and security enforcement. Unlike user-space interpreters isolated by hardware address spaces, eBPF programs run directly inside ring 0—frequently JIT-compiled to native machine code—where a single out-of-bounds pointer write or infinite loop would crash or compromise the entire operating system kernel.",
+      "To run untrusted user-supplied bytecode safely in kernel space, Linux relies on a load-time static verifier (bpf_check()) rather than heavyweight runtime sandboxing. Because the Halting Problem and Rice's Theorem forbid any sound, complete static decision procedure for arbitrary Turing-complete programs, the eBPF verifier deliberately refuses general Turing completeness. Early kernels (Linux 3.18 through 5.1) outlawed all control-flow cycles—accepting only strict Directed Acyclic Graphs (DAGs) capped at 4,096 instructions—before Linux 5.2 raised the cumulative verification budget to 1,000,000 analyzed instructions and Linux 5.3 admitted statically bounded loops whose termination can be proved before execution.",
+      "From a Language-Theoretic Security (LangSec) perspective, the eBPF verifier is the flagship real-world demonstration of least computational power: restricting an execution substrate below Turing completeness eliminates unbounded weird-machine loops and unchecked pointer arithmetic before the first instruction runs. Yet its history also teaches a sobering meta-lesson—because safety rests entirely on the verifier's abstract interpreter, any soundness flaw in its interval or bitwise transfer functions re-introduces an unintended weird machine at the boundary between static proof and concrete hardware execution."
+    ]
+  },
+  "relatedIds": [
+    "wuffs",
+    "farbfeld",
+    "dangerzone",
+    "dwarf"
+  ],
+  "securityAndHardening": {
+    "heading": "Real-World Impact, Soundness Bugs & Verifier Hardening",
+    "intro": "Across modern Linux servers, cloud networking stacks, and container observability platforms, the eBPF verifier has proven that static verification can safely host high-performance kernel extensions. At the same time, real-world vulnerabilities in its scalar range analysis have spurred privilege restrictions, bounded-iteration helpers, and SMT-based formal verification of the verifier itself.",
+    "mitigations": [
+      {
+        "detail": "Setting /proc/sys/kernel/unprivileged_bpf_disabled to 1 or 2 (defaulting off via CONFIG_BPF_UNPRIV_DEFAULT_OFF in Linux 5.13 and standard across Linux 5.16+ distributions) restricts bpf() program loading to CAP_BPF or CAP_SYS_ADMIN, removing unprivileged local access to verifier soundness bugs and speculative side channels.",
+        "layer": "SANDBOX",
+        "name": "Restrict Unprivileged eBPF Loading (unprivileged_bpf_disabled)"
+      },
+      {
+        "detail": "Using kernel-managed iteration primitives such as bpf_loop() (Linux 5.17+, capped at 2^23 iterations) delegates loop termination to trusted kernel code, letting bpf_check() verify a callback body once without combinatorial path explosion across backward jumps.",
+        "layer": "SPEC",
+        "name": "Structured Bounded Iteration (bpf_loop)"
+      },
+      {
+        "detail": "Applying automated SMT verification frameworks such as Agni (CAV 2023) to check that every interval and tnum transfer function in kernel/bpf/verifier.c soundly over-approximates concrete 32-bit and 64-bit ISA semantics catches range-tracking bugs before they ship in kernel releases.",
+        "layer": "COMPILER",
+        "name": "Formal Soundness Verification of Transfer Functions (Agni)"
+      },
+      {
+        "detail": "Modern Linux verifiers sanitize pointer arithmetic against Spectre-v1 mis-speculation by injecting masking or barrier sequences during verification and JIT compilation, while bpf_jit_harden enables constant blinding to curb JIT-spraying primitives even in verified bytecode.",
+        "layer": "HARDWARE",
+        "name": "Speculative Pointer Sanitization & JIT Constant Blinding"
+      }
+    ],
+    "realWorldImpact": [
+      "CVE-2020-8835 (patched in Linux 5.4.29, 5.5.14, and 5.6.1): Improper 32-bit register bounds tracking in the eBPF verifier allowed concrete runtime scalar values to escape the verifier's inferred range, enabling out-of-bounds kernel memory reads/writes and local privilege escalation.",
+      "CVE-2021-3490 (patched in Linux 5.10.37, 5.11.21, 5.12.4, and 5.13-rc4, commit 049c4e13714e): A soundness bug in ALU32 bitwise operation (AND, OR, XOR) subregister bounds tracking allowed concrete execution to diverge from the verifier's tnum and interval abstraction, permitting out-of-bounds memory access.",
+      "PREVAIL (Gershuni et al., PLDI 2019) & Agni (Vishwanathan et al., CAV 2023): Landmark academic verification systems demonstrating polynomial-time loop-capable eBPF verification via the Zone abstract domain (adopted by eBPF-for-Windows) and automated SMT-based soundness verification of Linux's bpf_reg_state range and tnum transfer functions."
+    ]
+  },
+  "subtitle": "How Linux's load-time static verifier deliberately sacrifices general Turing completeness to prove in-kernel memory safety and bounded termination—and why soundness bugs inside that verifier form a critical LangSec frontier."
+}

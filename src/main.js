@@ -1,21 +1,12 @@
 import { initTheme } from './utils/theme.js';
 import { initSpecimensStore, onSpecimensChange } from './state/specimensStore.js';
 import { initHero } from './components/hero.js';
-import { initPrintfGuide } from './components/printfGuide.js';
 import { initCatalog } from './components/catalog.js';
 import { initTimeline } from './components/timeline.js';
-import { activateLab, initLabs } from './labs/index.js';
+import { initDefenses } from './components/defenses.js';
 
 async function bootstrap() {
   initTheme();
-  initLabs();
-
-  const printfGuide = initPrintfGuide({
-    onLaunchPrintfLab: () => {
-      activateLab('lab1');
-      document.getElementById('labs').scrollIntoView({ behavior: 'smooth' });
-    },
-  });
 
   try {
     await initSpecimensStore();
@@ -31,15 +22,7 @@ async function bootstrap() {
     return;
   }
 
-  const catalog = initCatalog({
-    onLaunchLab: (labId) => {
-      activateLab(labId);
-      document.getElementById('labs').scrollIntoView({ behavior: 'smooth' });
-    },
-    onJumpGuide: () => {
-      printfGuide.open();
-    },
-  });
+  const catalog = initCatalog();
 
   initHero({
     onFilterByPower: (power) => catalog.filterByPower(power),
@@ -49,9 +32,14 @@ async function bootstrap() {
     onSelectSpecimen: (id) => catalog.openSpecimenModal(id),
   });
 
+  const defenses = initDefenses({
+    onSelectSpecimen: (id) => catalog.openSpecimenModal(id),
+  });
+
   onSpecimensChange(() => {
     catalog.renderAll();
     timeline.render();
+    defenses.render();
   });
 }
 

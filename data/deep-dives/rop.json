@@ -1,0 +1,427 @@
+{
+  "architecture": {
+    "heading": "The Return-Oriented Weird ISA",
+    "intro": "In a conventional von Neumann processor, the instruction pointer (IP) marches sequentially through executable code while the stack pointer (SP) tracks subroutine call frames. Return-Oriented Programming inverts this architecture: the stack pointer becomes the virtual program counter, the call stack becomes an instruction-and-immediate tape, and each existing RET instruction acts as the fetch-and-dispatch clock.",
+    "isaTable": {
+      "headers": [
+        "Primitive",
+        "Host Mechanism",
+        "How It Works"
+      ],
+      "rows": [
+        [
+          "Program Counter (PC)",
+          "Stack Pointer (ESP / RSP)",
+          "Instead of fetching sequentially via IP, each RET pops the next word at [SP] into IP and advances SP by one word, stepping along the stack tape."
+        ],
+        [
+          "Instruction Tape",
+          "Writable Call Stack Memory",
+          "A linear layout of existing executable gadget addresses interleaved with immediate operands occupies the corrupted stack frame, encoding the virtual program."
+        ],
+        [
+          "Load Immediate",
+          "pop reg; ret Gadget",
+          "Pops an inline constant placed on the stack tape into a general-purpose register, advancing SP past the operand so RET dispatches the following gadget."
+        ],
+        [
+          "Memory Load & Store",
+          "Dereferencing Gadgets (mov rA, [rB]; ret / mov [rA], rB; ret)",
+          "Reads from or writes to arbitrary mapped data addresses held in registers, giving the gadget machine full random-access memory over process RAM."
+        ],
+        [
+          "Arithmetic & Logic",
+          "ALU-Ending Gadgets (add, sub, xor, adc + ret)",
+          "Performs register or memory computations using instructions already present in read-only .text pages, updating CPU flags before returning to the tape."
+        ],
+        [
+          "Conditional Branch & Loop",
+          "Stack-Pointer Pivot (add sp, offset; ret / xchg sp, reg; ret)",
+          "Adjusts SP based on computed offsets or condition flags to jump forward or backward on the stack tape, synthesizing loops and full Turing completeness."
+        ]
+      ]
+    }
+  },
+  "id": "rop",
+  "kicker": "Deep-Dive Chapter · Binaries & Hardware",
+  "lab": {
+    "description": "Step through an abstract textbook register machine executing pre-existing code gadgets via RET dispatch. Toggle Control-Flow Defense to observe how hardware Shadow Stacks (Intel CET) and Pointer Authentication (ARMv8.3-A PAC) detect and halt tampered backward-edge control transfers before the gadget chain runs.",
+    "stepperConfig": {
+      "modeLabel": "Control-Flow Defense",
+      "modes": [
+        {
+          "id": "baseline",
+          "label": "Baseline (W^X Only, Unprotected Stack)"
+        },
+        {
+          "id": "hardened",
+          "label": "Hardened (Shadow Stack / PAC)"
+        }
+      ],
+      "presets": [
+        {
+          "id": "alu-chain",
+          "name": "Arithmetic Gadget Chain (R0 = 10 + 32)",
+          "steps": [
+            {
+              "detail": "Normal subroutine invocation records the legitimate return address 0x400500 on the call stack; in hardened mode, hardware simultaneously saves 0x400500 to an isolated shadow stack (or signs the return pointer with PAC).",
+              "kind": "control",
+              "op": "CALL helper() [Legitimate Call Site]",
+              "state": [
+                {
+                  "note": "Entering helper() prologue in read-only .text",
+                  "slot": "IP (Instruction Ptr)",
+                  "value": "0x400600"
+                },
+                {
+                  "note": "Top of data stack holds saved return address 0x400500",
+                  "slot": "SP (Stack Tape Ptr)",
+                  "value": "0x7fff1000"
+                },
+                {
+                  "note": "Initial architectural register values",
+                  "slot": "R0 / R1 (Registers)",
+                  "value": "0 / 0"
+                },
+                {
+                  "note": "Hardware-protected copy of authentic caller address",
+                  "slot": "Shadow Stack / PAC",
+                  "value": "0x400500 (valid)"
+                }
+              ]
+            },
+            {
+              "detail": "After a conceptual memory-safety violation overwrites the data-stack return slot with a gadget address, RET pops 0x401010 into IP instead of 0x400500, transferring control to an existing pop-gadget while respecting W^X.",
+              "hardenedAbort": "Backward-edge fault (Intel CET #CP / ARM PAC auth failure): data stack popped 0x401010, which does not match the hardware-protected return address 0x400500. Execution terminated before gadget dispatch.",
+              "kind": "control",
+              "op": "RET -> g_pop_r0 (0x401010)",
+              "state": [
+                {
+                  "note": "Diverted to pre-existing \"pop R0; ret\" snippet in .text",
+                  "slot": "IP (Instruction Ptr)",
+                  "value": "0x401010"
+                },
+                {
+                  "note": "SP advanced past gadget pointer; now points to inline constant 10",
+                  "slot": "SP (Stack Tape Ptr)",
+                  "value": "0x7fff1008"
+                },
+                {
+                  "note": "Registers unchanged prior to gadget body",
+                  "slot": "R0 / R1 (Registers)",
+                  "value": "0 / 0"
+                },
+                {
+                  "note": "Unenforced in baseline; mismatch traps immediately in hardened mode",
+                  "slot": "Shadow Stack / PAC",
+                  "value": "0x400500 vs 0x401010"
+                }
+              ]
+            },
+            {
+              "detail": "The existing \"pop R0; ret\" gadget loads the inline constant 10 from the stack tape into R0, then executes RET to pop the next gadget address (0x401020) into IP.",
+              "kind": "read",
+              "op": "pop R0; ret -> g_pop_r1 (0x401020)",
+              "state": [
+                {
+                  "note": "Dispatched to pre-existing \"pop R1; ret\" snippet in .text",
+                  "slot": "IP (Instruction Ptr)",
+                  "value": "0x401020"
+                },
+                {
+                  "note": "SP advanced past constant 10 and gadget address 0x401020",
+                  "slot": "SP (Stack Tape Ptr)",
+                  "value": "0x7fff1018"
+                },
+                {
+                  "note": "First operand loaded from data-only stack tape",
+                  "slot": "R0 / R1 (Registers)",
+                  "value": "10 / 0"
+                },
+                {
+                  "note": "Baseline stack has no cryptographic or shadow-stack check",
+                  "slot": "Shadow Stack / PAC",
+                  "value": "N/A (unprotected)"
+                }
+              ]
+            },
+            {
+              "detail": "The existing \"pop R1; ret\" gadget loads the inline constant 32 from the stack tape into R1, then its trailing RET dispatches the arithmetic gadget at 0x401030.",
+              "kind": "read",
+              "op": "pop R1; ret -> g_add (0x401030)",
+              "state": [
+                {
+                  "note": "Dispatched to pre-existing \"add R0, R1; ret\" snippet in .text",
+                  "slot": "IP (Instruction Ptr)",
+                  "value": "0x401030"
+                },
+                {
+                  "note": "SP advanced past constant 32 and gadget address 0x401030",
+                  "slot": "SP (Stack Tape Ptr)",
+                  "value": "0x7fff1028"
+                },
+                {
+                  "note": "Both immediate operands now reside in CPU registers",
+                  "slot": "R0 / R1 (Registers)",
+                  "value": "10 / 32"
+                },
+                {
+                  "note": "All executed instructions remain inside unmodified read-only .text",
+                  "slot": "Shadow Stack / PAC",
+                  "value": "N/A (unprotected)"
+                }
+              ]
+            },
+            {
+              "detail": "The existing \"add R0, R1; ret\" snippet computes R0 = 10 + 32 = 42 with zero injected code, demonstrating how RET-chained gadgets form a synthetic ALU over the call stack.",
+              "kind": "compute",
+              "op": "add R0, R1; ret [Halt Trace]",
+              "state": [
+                {
+                  "note": "Returned to conceptual halt/epilogue boundary",
+                  "slot": "IP (Instruction Ptr)",
+                  "value": "0x401099"
+                },
+                {
+                  "note": "Stack tape consumed through arithmetic chain",
+                  "slot": "SP (Stack Tape Ptr)",
+                  "value": "0x7fff1030"
+                },
+                {
+                  "note": "Synthesized arithmetic result R0 = 42 computed under W^X",
+                  "slot": "R0 / R1 (Registers)",
+                  "value": "42 / 32"
+                },
+                {
+                  "note": "Zero writable pages were ever executed",
+                  "slot": "Shadow Stack / PAC",
+                  "value": "W^X intact; CFG violated"
+                }
+              ]
+            }
+          ],
+          "summary": "Demonstrates how chaining existing pop and arithmetic gadgets via RET synthesizes R0 = 10 + 32 from a data-only stack tape without executing any injected code."
+        },
+        {
+          "id": "stack-pivot-branch",
+          "name": "Virtual Branch via Stack Pivot",
+          "steps": [
+            {
+              "detail": "A legitimate CALL pushes authentic return address 0x400880 onto the call stack and, when hardened, locks the matching return target in the hardware shadow stack or PAC signature.",
+              "kind": "control",
+              "op": "CALL parser() [Frame Entry]",
+              "state": [
+                {
+                  "note": "Entering parser() in read-only executable segment",
+                  "slot": "IP (Instruction Ptr)",
+                  "value": "0x400900"
+                },
+                {
+                  "note": "Data stack top holds authentic return address 0x400880",
+                  "slot": "SP (Stack Tape Ptr)",
+                  "value": "0x7fff2000"
+                },
+                {
+                  "note": "Displacement register initialized to zero",
+                  "slot": "R0 (Offset Reg)",
+                  "value": "+0x00"
+                },
+                {
+                  "note": "Authentic backward-edge target recorded by hardware",
+                  "slot": "Shadow Stack / PAC",
+                  "value": "0x400880 (valid)"
+                }
+              ]
+            },
+            {
+              "detail": "At function exit, the corrupted return slot redirects IP to g_pop_r0 (0x401010) rather than 0x400880, initiating a stack-tape control-flow transfer.",
+              "hardenedAbort": "Backward-edge CFI violation: RET attempted to branch to 0x401010 instead of hardware-verified return address 0x400880. Stack-pivot sequence aborted at the first tampered return.",
+              "kind": "control",
+              "op": "RET -> g_pop_r0 (0x401010)",
+              "state": [
+                {
+                  "note": "Entered first gadget from corrupted stack frame",
+                  "slot": "IP (Instruction Ptr)",
+                  "value": "0x401010"
+                },
+                {
+                  "note": "SP now points to the inline branch displacement (+0x20)",
+                  "slot": "SP (Stack Tape Ptr)",
+                  "value": "0x7fff2008"
+                },
+                {
+                  "note": "Awaiting branch offset load",
+                  "slot": "R0 (Offset Reg)",
+                  "value": "+0x00"
+                },
+                {
+                  "note": "Unchecked in baseline; traps immediately under Shadow Stack / PAC",
+                  "slot": "Shadow Stack / PAC",
+                  "value": "0x400880 vs 0x401010"
+                }
+              ]
+            },
+            {
+              "detail": "The \"pop R0; ret\" gadget loads a signed tape displacement (+0x20 bytes) into R0 and dispatches the stack-pivot gadget at 0x401050.",
+              "kind": "read",
+              "op": "pop R0; ret -> g_pivot_sp (0x401050)",
+              "state": [
+                {
+                  "note": "Dispatched to existing \"add SP, R0; ret\" gadget",
+                  "slot": "IP (Instruction Ptr)",
+                  "value": "0x401050"
+                },
+                {
+                  "note": "SP positioned immediately after the pivot gadget pointer",
+                  "slot": "SP (Stack Tape Ptr)",
+                  "value": "0x7fff2018"
+                },
+                {
+                  "note": "Signed byte offset to skip the untaken branch block on the tape",
+                  "slot": "R0 (Offset Reg)",
+                  "value": "+0x20"
+                },
+                {
+                  "note": "Baseline permits arbitrary SP manipulation",
+                  "slot": "Shadow Stack / PAC",
+                  "value": "N/A (unprotected)"
+                }
+              ]
+            },
+            {
+              "detail": "Adding R0 (+0x20) to SP relocates the virtual program counter forward across the stack tape from 0x7fff2018 to 0x7fff2038, skipping intermediate tape slots just like a machine-level branch instruction.",
+              "hardenedAbort": "Control-flow and stack-integrity violation: unaligned stack-pointer pivot breaks shadow-stack frame correspondence.",
+              "kind": "compute",
+              "op": "add SP, R0; ret [Stack Pivot]",
+              "state": [
+                {
+                  "note": "Executing trailing RET from the new pivoted stack location",
+                  "slot": "IP (Instruction Ptr)",
+                  "value": "0x401054"
+                },
+                {
+                  "note": "Virtual PC jumped +0x20 bytes forward on the stack tape",
+                  "slot": "SP (Stack Tape Ptr)",
+                  "value": "0x7fff2038"
+                },
+                {
+                  "note": "Displacement applied to SP",
+                  "slot": "R0 (Offset Reg)",
+                  "value": "+0x20"
+                },
+                {
+                  "note": "Demonstrates how SP arithmetic implements branching and loops",
+                  "slot": "Shadow Stack / PAC",
+                  "value": "N/A (unprotected)"
+                }
+              ]
+            },
+            {
+              "detail": "The pivot gadget's trailing RET pops the gadget pointer stored at 0x7fff2038 (g_branch_taken at 0x401090), completing a conditional/unconditional virtual jump primitive needed for Turing completeness.",
+              "kind": "control",
+              "op": "RET -> g_branch_taken (0x401090)",
+              "state": [
+                {
+                  "note": "Control resumes at the target gadget sequence of the taken branch",
+                  "slot": "IP (Instruction Ptr)",
+                  "value": "0x401090"
+                },
+                {
+                  "note": "SP advanced to operands of the taken-branch gadget block",
+                  "slot": "SP (Stack Tape Ptr)",
+                  "value": "0x7fff2040"
+                },
+                {
+                  "note": "Branch displacement consumed",
+                  "slot": "R0 (Offset Reg)",
+                  "value": "+0x20"
+                },
+                {
+                  "note": "Virtual control flow synthesized entirely through existing RET sites",
+                  "slot": "Shadow Stack / PAC",
+                  "value": "CFG bypassed in baseline"
+                }
+              ]
+            }
+          ],
+          "summary": "Shows how mutating the stack pointer (SP) synthesizes branching and looping on the ROP stack tape, and why backward-edge hardware defenses stop the chain at the first unverified RET."
+        }
+      ]
+    },
+    "title": "Interactive ROP Stack-Tape & Gadget Stepper",
+    "type": "stepper"
+  },
+  "mechanics": {
+    "heading": "Step-by-Step Mechanics & Computational Boundaries",
+    "subsections": [
+      {
+        "body": "In Shacham's 2007 formulation and the expanded 2012 TISSEC framework by Roemer, Buchanan, Shacham, and Savage, return-oriented execution is analyzed as a virtual machine whose fetch-execute cycle is driven by RET. Each gadget performs a narrow micro-operation—loading a constant from the stack, moving data between registers and memory, executing an ALU instruction, or mutating the stack pointer—before returning. Because operands sit interleaved with gadget pointers on the same stack tape, composing these gadgets forms a closed algebraic instruction set. Conditional branching is realized by computing a conditional offset (for example, using carry or zero flags to select between zero and a non-zero displacement) and adding that offset to SP, redirecting subsequent RET dispatches to another region of the stack tape. Roemer et al. (2012) demonstrated that this gadget algebra can serve as the compilation target for a high-level programming language, confirming that ROP is not a brittle trick but a general-purpose execution model.",
+        "code": "Virtual Machine Cycle (ROP)          Host CPU Execution\n---------------------------          ----------------------------------\n1. Fetch next virtual opcode   <==>  RET pops [SP] -> IP; SP += word\n2. Read inline immediate       <==>  pop Rk reads [SP]; SP += word\n3. Execute micro-operation     <==>  existing .text ALU / load / store\n4. Branch / Loop               <==>  SP = SP + signed_offset; RET",
+        "title": "The Stack as Virtual Program Counter & Gadget Algebra"
+      },
+      {
+        "body": "On x86, Shacham's Galileo algorithm exploits the dense, variable-length, unaligned nature of the ISA: scanning read-only executable segments (such as GNU libc) for the single-byte RET opcode (0xc3) and disassembling backward byte-by-byte constructs a trie of valid instruction suffixes—many of which were never emitted by the compiler because they begin mid-instruction inside multi-byte opcodes or immediate fields. Critics initially conjectured that ROP was merely an artifact of x86's variable-length encoding. In 2008, Buchanan, Roemer, Shacham, and Savage refuted that assumption in \"When Good Instructions Go Bad\" by constructing a Turing-complete return-oriented gadget corpus on SPARC, a fixed-width 32-bit aligned RISC architecture. Even when every instruction must be 4-byte aligned, large standard libraries contain enough intended function epilogues and register-window transitions to synthesize load, store, arithmetic, and branching primitives.",
+        "code": "Variable-Length x86 Byte Stream (Conceptual Galileo Backward Disassembly)\n------------------------------------------------------------------------\nIntended stream:   [ B8  58  C3  00  00 ]  -> mov eax, 0x0000c358\nUnintended @ +1:       [ 58  C3 ]          -> pop eax; ret   (rooted at 0xc3)\n\nFixed-Width Aligned RISC (e.g., SPARC / ARM / RISC-V)\n------------------------------------------------------------------------\nOnly 4-byte aligned instruction boundaries are decodable, yet intended\nfunction epilogues still furnish a dense, Turing-complete gadget catalog.",
+        "title": "Variable-Length Geometry vs. Fixed-Width RISC Architectures"
+      },
+      {
+        "body": "Early academic defenses attempted to neutralize ROP by targeting the RET instruction itself—monitoring abnormal RET frequency, checking hardware Return Stack Buffer (RSB) mispredictions, or compiling binaries to avoid standard return instructions. Two landmark studies proved that return-centric heuristics fail to close the underlying weird machine. Checkoway, Davi, Dmitrienko, Sadeghi, Shacham, and Winandy (ACM CCS 2010, \"Return-Oriented Programming without Returns\") built Turing-complete gadget sets on x86 and ARM using indirect branch sequences instead of RET. Soon after, Bletsch, Jiang, Freeh, and Liang (ACM ASIACCS 2011) formalized Jump-Oriented Programming (JOP), replacing the stack-driven RET clock with a dedicated \"dispatcher gadget\" that advances a virtual program-counter register through a table of functional gadgets ending in indirect jumps. From a Language-Theoretic Security (LangSec) perspective, the lesson is fundamental: code-reuse weird machines emerge whenever indirect control transfers are insufficiently constrained to the program's statically valid Control-Flow Graph (CFG), regardless of which branch opcode acts as the clock.",
+        "title": "Generalization Beyond RET: JOP and LangSec Boundaries"
+      }
+    ]
+  },
+  "originStory": {
+    "callout": {
+      "body": "Hardware W^X (DEP/NX) prevents data pages from being executed as native instructions, yet the calling convention still stores control-flow targets (return addresses) inside writable data memory. Once an adversary can place an arbitrary sequence of existing executable addresses on the call stack, the stack pointer becomes a virtual program counter and the binary's own read-only code segment becomes a Turing-complete instruction library.",
+      "title": "The Weird-Machine Threshold"
+    },
+    "codeExample": {
+      "caption": "Conceptual contrast: sequential native execution vs. stack-driven RET gadget dispatch on an abstract textbook ISA",
+      "code": "// Native execution (IP advances sequentially through .text)\n0x400100: mov R0, 10\n0x400104: mov R1, 32\n0x400108: add R0, R1       // R0 = 42\n\n// Return-Oriented execution (SP acts as PC; existing .text gadgets only)\n// Pre-existing gadgets in read-only .text:\n//   g_pop_r0 (0x401010): pop R0; ret\n//   g_pop_r1 (0x401020): pop R1; ret\n//   g_add    (0x401030): add R0, R1; ret\n//\n// Corrupted call stack acting as virtual instruction tape (low -> high addr):\n//   [SP + 0x00] -> 0x401010  (g_pop_r0)\n//   [SP + 0x08] -> 10        (immediate operand for R0)\n//   [SP + 0x10] -> 0x401020  (g_pop_r1)\n//   [SP + 0x18] -> 32        (immediate operand for R1)\n//   [SP + 0x20] -> 0x401030  (g_add -> computes R0 = 42)"
+    },
+    "heading": "From Return-into-Libc to Gadget Chaining",
+    "paragraphs": [
+      "To stop classic buffer-overflow exploits that injected raw machine code onto the stack or heap, operating systems and CPUs adopted Write XOR Execute (W^X), also known as Data Execution Prevention (DEP) or the Non-Executable (NX) bit. Under W^X, memory pages may be writable or executable, never both. Security researchers quickly demonstrated that code injection was not required to hijack computation: in 1997, Alexander Peslyak (\"Solar Designer\") published the first return-into-libc technique on Bugtraq, redirecting a overwritten return address to an existing standard-library routine. In 2001, Nergal expanded this approach in Phrack 58 (\"Advanced return-into-lib(c) exploits\") by chaining multiple library calls across consecutive stack frames even under PaX's non-executable page enforcement.",
+      "At ACM CCS 2007, Hovav Shacham transformed code reuse from ad-hoc function invocation into a formal theory of unintended computation in \"The Geometry of Innocent Flesh on the Bone: Return-into-libc without Function Calls (on the x86).\" Shacham showed that an attacker need not call complete library functions at all: short snippets of existing instructions terminating in a return instruction (opcode 0xc3 on x86)—called gadgets—can be harvested automatically via backward disassembly (the Galileo algorithm) from standard shared libraries like libc and chained via the call stack to achieve full Turing-complete computation without executing a single injected instruction.",
+      "Follow-up research proved that this weird machine was not a quirk of x86's unaligned variable-length instruction encoding. In 2008, Erik Buchanan, Ryan Roemer, Hovav Shacham, and Stefan Savage generalized ROP to fixed-width, aligned RISC processors (SPARC) at ACM CCS, and their 2012 ACM TISSEC paper formalized a high-level language and compiler for return-oriented programs. Across computer security and Language-Theoretic Security (LangSec), ROP stands as the canonical textbook weird machine: an unintended virtual processor whose instruction set is mined from legitimate code and whose program is encoded solely in data memory."
+    ]
+  },
+  "relatedIds": [
+    "srop",
+    "dop",
+    "glibc-fsop",
+    "dwarf"
+  ],
+  "securityAndHardening": {
+    "heading": "Real-World Impact & Defenses",
+    "intro": "Return-Oriented Programming shattered the assumption that W^X/DEP could by itself eliminate arbitrary computation after memory corruption, catalyzing nearly two decades of compiler, operating-system, and CPU microarchitecture defenses aimed at restoring Control-Flow Integrity (CFI).",
+    "mitigations": [
+      {
+        "detail": "Intel Control-flow Enforcement Technology (CET) maintains a hardware-isolated, write-protected shadow stack that records return addresses on CALL and raises a control-protection fault (#CP) if a RET address on the data stack diverges, eliminating backward-edge ROP. Its companion Indirect Branch Tracking (IBT) requires indirect jumps and calls to land on explicit ENDBR32/ENDBR64 landing-pad instructions, constraining forward-edge JOP/COP gadgets.",
+        "layer": "HARDWARE",
+        "name": "Shadow Stacks & Indirect Branch Tracking (Intel CET)"
+      },
+      {
+        "detail": "ARMv8.3-A Pointer Authentication computes a keyed cryptographic signature (Pointer Authentication Code, or PAC) over return addresses and function pointers and stores it in unused upper bits of 64-bit pointers. Authenticating the pointer (AUT*) before returning or branching ensures that forged or overwritten stack addresses fail verification and fault deterministically.",
+        "layer": "HARDWARE",
+        "name": "Pointer Authentication (ARMv8.3-A PAC)"
+      },
+      {
+        "detail": "Formally defined by Abadi, Budiu, Erlingsson, and Ligatti (ACM CCS 2005), Control-Flow Integrity instruments indirect calls, jumps, and returns so execution cannot leave a statically computed Control-Flow Graph (CFG). Combined with stack canaries, Address Space Layout Randomization (ASLR), and Position-Independent Executables (PIE), CFI drastically narrows or eliminates reachable gadget graphs.",
+        "layer": "COMPILER",
+        "name": "Control-Flow Integrity (CFI), ASLR & Stack Canaries"
+      },
+      {
+        "detail": "Because ROP requires an initial memory-safety violation to write a program tape over control metadata, adopting memory-safe languages (such as Rust or bounds-checked managed runtimes) and architectures that strictly segregate control metadata from writable data buffers prevents the weird machine from ever being instantiated.",
+        "layer": "SPEC",
+        "name": "Memory-Safe Languages & Control/Data Separation"
+      }
+    ],
+    "realWorldImpact": [
+      "Hovav Shacham (ACM CCS 2007) demonstrated that GNU libc on x86 contained a Turing-complete gadget library discoverable via the automated Galileo algorithm, proving that hardware DEP / W^X alone cannot prevent arbitrary computation without injected code.",
+      "Erik Buchanan, Ryan Roemer, Hovav Shacham, and Stefan Savage (ACM CCS 2008; ACM TISSEC 2012) generalized ROP to fixed-width aligned RISC (SPARC) and built a high-level ROP language and compiler, establishing code-reuse weird machines as an architecture-independent threat class across x86, SPARC, ARM, MIPS, and RISC-V.",
+      "Stephen Checkoway et al. (ACM CCS 2010) and Tyler Bletsch et al. (ACM ASIACCS 2011) eliminated RET instructions altogether via indirect-branch chaining and Jump-Oriented Programming (JOP), driving industry adoption of principled forward- and backward-edge hardware CFI such as Intel CET and ARMv8.3-A PAC."
+    ]
+  },
+  "subtitle": "The canonical weird machine of post-DEP binary security: chaining pre-existing instruction snippets ending in RET transforms the call stack into a Turing-complete virtual CPU while strictly obeying W^X."
+}

@@ -1,0 +1,126 @@
+{
+  "architecture": {
+    "heading": "The Weird ISA: Mapping Digital Logic onto HTML5 + CSS3",
+    "intro": "Rather than executing sequential opcodes, the HTML + CSS weird machine implements a clocked combinational circuit embedded directly in the DOM tree. Every component of a synchronous digital system—1-bit registers, boolean gates, write-enable latches, a clock signal, and a halt detector—maps onto standard declarative browser primitives.",
+    "isaTable": {
+      "headers": [
+        "Primitive",
+        "Host Mechanism",
+        "How It Works"
+      ],
+      "rows": [
+        [
+          "1-Bit Register (RAM)",
+          "<input type=\"checkbox\"> + :checked / :not(:checked)",
+          "Each checkbox stores one mutable boolean bit in the browser's form-control state; CSS selectors read the bit non-destructively via :checked (1) and :not(:checked) (0)."
+        ],
+        [
+          "Combinational Logic Gates",
+          "Adjacent (+) and general (~) sibling combinators + :not()",
+          "Chained sibling selectors evaluate conjunctions (AND) across preceding checkbox states, while comma-separated selector lists express disjunctions (OR) to realize any boolean truth table in disjunctive normal form."
+        ],
+        [
+          "Write-Enable Latch",
+          "<label for=\"cell-id\"> or focusable checkbox target",
+          "A rule matching a true output sets display: block on the corresponding <label> (or exposes the input to keyboard focus); activating it toggles the target checkbox from 0 to 1."
+        ],
+        [
+          "Clock Signal",
+          "Oblivious external pulse (Tab+Space or fixed-point click)",
+          "An unthinking external pulse supplies energy to advance state by one bit flip per cycle without inspecting the DOM, selecting branches, or performing any computation itself."
+        ],
+        [
+          "Cell Scheduler / Bus",
+          "DOM document order + stacked positioning / z-index",
+          "All candidate <label> elements can be stacked at identical screen coordinates (or ordered in the tab cycle) with display: none by default so only currently enabled writes sit on top of the stack."
+        ],
+        [
+          "Self-Clearing & Halt Condition",
+          "#cell:checked ~ label[for=\"cell\"] { display: none; }",
+          "Once a cell latches to 1, its own :checked state immediately hides its trigger <label> (a write-once monotone transition). When no enabled labels remain visible, further clock pulses are no-ops and the grid halts."
+        ]
+      ]
+    }
+  },
+  "id": "html-css",
+  "kicker": "Deep-Dive Chapter · Declarative Web Automata",
+  "lab": {
+    "description": "Experiment with the two core mechanisms of the HTML + CSS weird machine. On the left, toggle the three parent bits (L, M, R) to inspect the live CSS3 sibling selector evaluating Rule 110 and watch the stacked <label> appear only when #out must latch to 1. On the right, customize a 5-cell Generation 0 seed and press the single Blind Clock Pulse button repeatedly to drain the CSS-gated label queue across Generations 1–3.",
+    "labKey": "cssRule110",
+    "title": "Interactive HTML + CSS Rule 110 Gate & Blind-Clock Runner",
+    "type": "custom"
+  },
+  "mechanics": {
+    "heading": "Computational Model, Clock Boundaries & Modern Evolution",
+    "subsections": [
+      {
+        "body": "Rule 110 is an elementary 1D cellular automaton over binary cells whose next state depends exclusively on a 3-cell neighborhood (L, M, R). Its eight-entry transition table—mapping 111→0, 110→1, 101→1, 100→0, 011→1, 010→1, 001→1, and 000→0—reads 01101110₂ = 110₁₀. Because every output cell starts unchecked (0), the stylesheet only needs to detect the five input patterns that produce 1. Placing the checkboxes for Generation t ahead of Generation t+1 in DOM sibling order lets CSS3 express each truth-table row as a conjunction of :checked and :not(:checked) predicates joined by sibling combinators (+ or ~), and combine all five rows with a comma-separated selector list (logical OR). No arithmetic instructions or branching opcodes exist; the browser's selector-matching engine evaluates the full combinational layer on every style recalculation.",
+        "code": "Rule 110 Transition Function f(L, M, R):\n  111 -> 0   |   110 -> 1   |   101 -> 1   |   100 -> 0\n  011 -> 1   |   010 -> 1   |   001 -> 1   |   000 -> 0\n  Binary output vector: 01101110_2 = 110_10\n\nSelector DNF Mapping for cell c_{t+1,i}:\n  (c_{t,i-1}=1 AND c_{t,i}=1 AND c_{t,i+1}=0)  ->  #L:checked + #M:checked + #R:not(:checked)\n  OR (c_{t,i-1}=1 AND c_{t,i}=0 AND c_{t,i+1}=1) -> ...\n  ... (5 positive minterms) ~> display: block on label[for=\"out\"]",
+        "title": "Checkboxes as 1-Bit Memory & Sibling Combinators as Boolean Gates"
+      },
+      {
+        "body": "A central theoretical subtlety separates pure CSS from autonomous Turing machines: CSS style resolution is strictly declarative and side-effect-free on the DOM. Selectors can inspect checkbox bits (:checked) and toggle visual properties (display), but they cannot mutate input states or loop on their own. To close the feedback loop between Generation t and Generation t+1, the construction requires an external clock pulse—either Fox-Epstein's blind Tab+Space keystroke cadence or repeated mouse clicks on a single fixed point over stacked <label> elements. Crucially, this external driver is data-oblivious: it performs identical, unconditional pulses and makes zero computational decisions, making it analogous to a hardware clock oscillator or power supply rather than a human oracle. At the same time, formal precision matters: any single static HTML file contains a finite number of checkbox nodes and therefore bounds the tape width and generation depth to a finite space-time slice (a bounded-space automaton). The universality claim applies to the HTML5 + CSS3 language family paired with an oblivious clock, which can encode arbitrarily large Rule 110 configurations without scripting.",
+        "code": "[DOM Checkbox State (Gen t)]\n           |\n           v  (Browser Style Recalculation: acyclic DNF evaluation)\n[CSS3 Sibling Selectors (+, ~, :checked, :not)]\n           |\n           v  (Sets display: block on next pending <label> / focusable input)\n[Visible Latch Queue (Stacked <label> or Tab Order)]\n           |\n           +----<== Blind External Clock Pulse (Tab+Space or Fixed Click)\n           v        (Zero branching; unconditionally toggles exposed target)\n[Target Checkbox Flips 0 -> 1 -> Self-hides via #out:checked ~ label]",
+        "title": "Why Pure CSS Needs an External Clock Pulse (Tab+Space vs. Stacked Labels)"
+      },
+      {
+        "body": "Since Fox-Epstein's 2011 checkbox-and-combinator construction, the expressive surface of declarative CSS has expanded steadily. A prominent milestone is Jane Ori's 2023 pure-CSS implementation of Conway's Game of Life (css-conways-game-of-life), which simulates a 20×20 multi-generation cellular automaton entirely in HTML and CSS with zero JavaScript. Moving from 1D Rule 110 (3 neighbors) to 2D Game of Life (8 Moore neighbors plus birth/survival counting) illustrates how modern CSS features—specifically custom properties (--var) and the \"CSS Space Toggle\" idiom for conditional property evaluation—compress complex multi-input arithmetic and state routing into stylesheets that were once prohibitive under CSS3 selectors alone. From a LangSec standpoint, every addition of stateful pseudo-classes, custom-property conditionals, relational selectors such as :has(), or container style queries moves the browser's styling engine closer to a general-purpose reactive circuit evaluator, reinforcing why untrusted CSS cannot be treated as passive decorative data.",
+        "title": "From Rule 110 to Pure-CSS Conway's Game of Life & Modern CSS Computation"
+      }
+    ]
+  },
+  "originStory": {
+    "callout": {
+      "body": "HTML and CSS were designed to be strictly declarative: HTML describes document structure and CSS assigns visual styles. Yet combining mutable UI form state (:checked) with relational tree selectors (+, ~, :not()) turns the browser's style resolver into a combinational boolean evaluator—crossing the weird-machine threshold once an oblivious external clock pulse feeds outputs back into state.",
+      "title": "The Weird-Machine Threshold"
+    },
+    "codeExample": {
+      "caption": "Conceptual HTML5 + CSS3 Rule 110 gate: five sibling-selector minterms reveal <label for=\"out\"> only when (L, M, R) ∈ {110, 101, 011, 010, 001}, and #out:checked hides the label once latched.",
+      "code": "<!-- 3 parent bits (Gen t) + 1 output bit (Gen t+1) -->\n<input id=\"L\" type=\"checkbox\">\n<input id=\"M\" type=\"checkbox\">\n<input id=\"R\" type=\"checkbox\">\n<input id=\"out\" type=\"checkbox\">\n<label for=\"out\">Latch #out</label>\n\n<style>\n  label[for=\"out\"] { display: none; }\n\n  /* Rule 110 positive minterms (110, 101, 011, 010, 001 -> 1) */\n  #L:checked       + #M:checked       + #R:not(:checked) ~ label[for=\"out\"],\n  #L:checked       + #M:not(:checked) + #R:checked       ~ label[for=\"out\"],\n  #L:not(:checked) + #M:checked       + #R:checked       ~ label[for=\"out\"],\n  #L:not(:checked) + #M:checked       + #R:not(:checked) ~ label[for=\"out\"],\n  #L:not(:checked) + #M:not(:checked) + #R:checked       ~ label[for=\"out\"] {\n    display: block;\n  }\n\n  /* Self-hide once the blind clock pulse toggles #out to 1 */\n  #out:checked ~ label[for=\"out\"] { display: none; }\n</style>"
+    },
+    "heading": "From Declarative Styling to Accidental Universal Computation",
+    "paragraphs": [
+      "The architecture of the World Wide Web was built around a clean separation of concerns: HTML provides declarative document structure, CSS provides passive presentation rules, and JavaScript supplies imperative computation. Security boundaries across webmail clients, rich-text editors, and markup sanitizers long assumed that stripping JavaScript was sufficient to render untrusted HTML and CSS computationally inert.",
+      "That assumption collided with elementary cellular automata theory in 2011. Years earlier, Stephen Wolfram had conjectured (1985) and Matthew Cook had formally proved (announced 1998; published in Complex Systems in 2004) that Rule 110—a 1D binary cellular automaton governed by an 8-row local lookup table—is Turing universal via simulation of cyclic tag systems. In 2011, Eli Fox-Epstein published stupid-machines, demonstrating that HTML5 and CSS3 alone could evaluate Rule 110 with zero JavaScript.",
+      "Fox-Epstein's construction stores each cell bit in a checkbox (<input type=\"checkbox\">), computes Rule 110's boolean transition rules using CSS3 :checked, :not(), and sibling combinators (+, ~), and exposes only the next cell that must flip to 1. Because CSS cannot directly mutate DOM state, a blind, repetitive external input pulse—either pressing Tab+Space in sequence or clicking a single coordinate over stacked <label> elements—acts as a mechanical clock rail, prompting Fox-Epstein's famous observation that the Tab+Space pulse is no more \"cheating\" than plugging a computer into a wall outlet for power."
+    ]
+  },
+  "relatedIds": [
+    "game-of-life",
+    "svg-filters",
+    "pptx",
+    "fontemon"
+  ],
+  "securityAndHardening": {
+    "heading": "Real-World Impact & Defenses for Untrusted CSS",
+    "intro": "Although a pure-CSS Rule 110 machine is an academic proof-of-concept rather than a direct exploit, it demonstrates a core Language-Theoretic Security (LangSec) lesson: declarative stylesheet languages are expressive enough to inspect DOM state, evaluate complex predicates, and trigger observable side effects without a single line of JavaScript. Consequently, applications that strip <script> tags while permitting untrusted <style> blocks or arbitrary selectors remain exposed to scriptless state inspection and data exfiltration.",
+    "mitigations": [
+      {
+        "detail": "Deploy Content Security Policy headers that forbid style-src 'unsafe-inline' and authorize only nonce- or hash-pinned stylesheets, while tightly constraining img-src, font-src, and default-src so even injected CSS selectors cannot trigger outbound network fetches to attacker-controlled origins.",
+        "layer": "POLICY",
+        "name": "Strict Content Security Policy (style-src & Fetch Directives)"
+      },
+      {
+        "detail": "Treat CSS as an untrusted formal language requiring dedicated AST-based allowlist sanitization rather than relying solely on HTML XSS filters; strip <style> blocks, attribute/sibling selector abuse, external url() references, and untrusted custom-property constructs in webmail and rich-text pipelines.",
+        "layer": "PARSER",
+        "name": "Allowlist CSS AST Sanitization"
+      },
+      {
+        "detail": "Render untrusted user-supplied HTML and stylesheets inside sandboxed cross-origin iframes (without allow-same-origin) so CSS selectors cannot traverse or inspect sensitive host-application DOM nodes such as CSRF tokens, form fields, or user data.",
+        "layer": "SANDBOX",
+        "name": "Origin & Frame Isolation for Untrusted Markup"
+      },
+      {
+        "detail": "Follow the LangSec principle of least expressive power when designing user-customizable themes or email templates—expose a flat, typed set of scalar design tokens (colors, spacing, typography) instead of accepting arbitrary CSS selector grammars or stateful form controls.",
+        "layer": "SPEC",
+        "name": "Least-Expressive-Power Theme Interfaces"
+      }
+    ],
+    "realWorldImpact": [
+      "Eli Fox-Epstein (2011) released stupid-machines, proving that HTML5 checkboxes and CSS3 sibling combinators paired with an oblivious external clock compute universal Rule 110 without JavaScript—establishing the canonical counterexample to the belief that markup plus stylesheets cannot perform general computation.",
+      "Mario Heiderich, Marcus Niemietz, Felix Schuster, Thorsten Holz, and Jörg Schwenk published \"Scriptless Attacks: Stealing the Pie Without Touching the Sill\" (ACM CCS 2012), demonstrating that untrusted HTML and CSS alone—bypassing JavaScript-focused XSS defenses—can exfiltrate DOM secrets via CSS attribute selectors and resource requests, redress user interfaces, and abuse browser autofill.",
+      "Jane Ori (2023) published css-conways-game-of-life, implementing a 20×20 multi-generation Conway's Game of Life purely in HTML and CSS via modern custom-property logic (\"CSS Space Toggle\"), illustrating how expanding declarative CSS features continually enlarge the browser's non-JavaScript computational surface."
+    ]
+  },
+  "subtitle": "How HTML5 checkboxes, CSS3 sibling combinators, and an oblivious external clock pulse assemble a universal Rule 110 cellular automaton without a single line of JavaScript—and what declarative computation means for web security."
+}

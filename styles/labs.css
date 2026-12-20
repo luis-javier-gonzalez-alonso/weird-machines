@@ -1,27 +1,6 @@
 /* =========================================================================
-   SECTION 3: INTERACTIVE LABS (4 PLAYABLE LABS)
+   INTERACTIVE LABS (MOUNTED IN MODALS & DEEP-DIVE PAGES)
    ========================================================================= */
-.lab-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
-.lab-tab {
-  padding: 10px 14px;
-  border-radius: 10px;
-  border: 1.5px solid var(--border);
-  background: var(--surface);
-  font-size: 0.83rem;
-  font-weight: 700;
-  cursor: pointer;
-  box-shadow: 2px 2px 0px var(--border);
-  transition: all 0.15s;
-}
-.lab-tab.active {
-  background: var(--ink);
-  color: var(--bg);
-  border-color: var(--ink);
-  box-shadow: 3px 3px 0px var(--cat-libc);
-}
-.lab-panel { display: none; padding: 22px; }
-.lab-panel.active { display: block; }
-
 .lab-split {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -29,6 +8,46 @@
   align-items: start;
 }
 @media (max-width: 860px) { .lab-split { grid-template-columns: 1fr; } }
+
+/* Generic Trace Stepper Lab */
+.ts-step-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.ts-step-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+  transition: all 0.12s;
+}
+.ts-step-chip:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+.ts-step-chip.active { border-color: var(--cat-libc); background: color-mix(in srgb, var(--cat-libc) 8%, var(--surface)); box-shadow: 2px 2px 0px var(--cat-libc); }
+.ts-step-chip.done { opacity: 0.6; }
+.ts-step-chip.aborted { border-color: var(--cat-binaries); background: color-mix(in srgb, var(--cat-binaries) 10%, var(--surface)); }
+
+/* Conway's Game of Life Canvas */
+.gol-canvas {
+  width: 100%;
+  max-width: 484px;
+  height: auto;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  image-rendering: pixelated;
+  cursor: crosshair;
+  background: #FAF8F4;
+  box-shadow: 4px 4px 0px var(--border-strong);
+}
 
 /* Lab 1: printf (%n) VM Simulator */
 .pf-token-strip {
@@ -194,7 +213,7 @@
   align-items: center;
   gap: 8px;
 }
-#gsubCanvas {
+#gsubCanvas, .gsub-canvas {
   width: 260px;
   height: 182px;
   max-width: 100%;

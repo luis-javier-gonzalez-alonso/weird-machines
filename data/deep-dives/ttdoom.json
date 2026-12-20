@@ -1,0 +1,355 @@
+{
+  "architecture": {
+    "heading": "Architecture of Apple’s 1991 TrueType Hinting VM",
+    "intro": "The TrueType bytecode engine embedded inside OpenType/TrueType rasterizers is a 32-bit stack-based virtual machine. Combined with OpenType Font Variations (fvar) and per-glyph outline geometry (glyf), its native hinting instructions map cleanly onto every primitive of a general-purpose processor and graphics pipeline.",
+    "isaTable": {
+      "headers": [
+        "Primitive",
+        "Host Mechanism",
+        "How It Works"
+      ],
+      "rows": [
+        [
+          "Data Memory (RAM)",
+          "Operand Stack & Storage Area (RS / WS)",
+          "A 32-bit integer stack paired with an indexed mutable Storage Area (sized by maxp.maxStorage). Programs read and write arbitrary scratch slots, tile-map cells, and ray state via Read Store (RS) and Write Store (WS)."
+        ],
+        [
+          "Input Bus (External State)",
+          "fvar Axes & GETVARIATION (0x91)",
+          "CSS font-variation-settings updates normalized variable-font axes (such as MOVX, MOVY, and TURN). On each re-hint pass, GETVARIATION pushes the active axis coordinates onto the stack as 2.14 fixed-point values."
+        ],
+        [
+          "Control Flow & Loops",
+          "IF / ELSE / EIF & Recursive FDEF / CALL",
+          "Because TrueType bytecode lacks high-level WHILE loops, programs register numbered subroutines in fpgm using FDEF…ENDF and express conditional iteration through bounded recursive CALL invocations (or counted LOOPCALL)."
+        ],
+        [
+          "Arithmetic (ALU)",
+          "26.6 Fixed-Point Opcodes (ADD, SUB, MUL, DIV)",
+          "Fixed-point integer arithmetic operates directly on the operand stack. MUL computes (a * b) / 64 and DIV computes (a * 64) / b in 26.6 notation, requiring explicit fixed-point scaling discipline from compilers targeting the VM."
+        ],
+        [
+          "Framebuffer / Output",
+          "Glyph Outline Control Points & SCFS (0x48)",
+          "A single glyph’s contours are laid out as vertical bar columns. After aligning vectors with SVTCA[y], Set Coordinate From Stack (SCFS) shifts each control point vertically so computed wall heights become rendered 3D columns."
+        ],
+        [
+          "Execution Clock",
+          "CSS font-variation-settings Rasterization Passes",
+          "A thin JavaScript game loop handles keyboard input and game logic, mutating CSS font-variation-settings each frame to force the browser’s font rasterizer to re-evaluate the glyph’s hinting bytecode."
+        ]
+      ]
+    }
+  },
+  "id": "ttdoom",
+  "kicker": "Deep-Dive Chapter · Fonts & Hinting Bytecode",
+  "lab": {
+    "description": "Step through conceptual TrueType hinting bytecode traces showing how CSS font-variation-settings, GETVARIATION, recursive FDEF ray-marching, and SCFS glyph-point projection operate—and how hardened font stacks bound recursion, enforce memory-safe slice checks, and eliminate untrusted bytecode execution.",
+    "stepperConfig": {
+      "modeLabel": "Rasterizer Policy",
+      "modes": [
+        {
+          "id": "baseline",
+          "label": "Baseline TrueType Hinting VM"
+        },
+        {
+          "id": "hardened",
+          "label": "Hardened Pipeline (Bounded Rust Skrifa / Strict Policy)"
+        }
+      ],
+      "presets": [
+        {
+          "id": "dda-raycast-slice",
+          "name": "DDA Raycaster Column Pass",
+          "steps": [
+            {
+              "detail": "The host page updates CSS font-variation-settings (MOVX, MOVY, TURN). When the rasterizer re-hints the glyph, GETVARIATION pushes the normalized fvar axis coordinates onto the integer stack as 2.14 fixed-point words.",
+              "kind": "read",
+              "op": "GETVARIATION (0x91)",
+              "state": [
+                {
+                  "note": "Normalized player X, Y, and yaw angle passed from CSS",
+                  "slot": "fvar Axes",
+                  "value": "MOVX=0.25, MOVY=0.50, TURN=0.125"
+                },
+                {
+                  "note": "2.14 fixed-point coordinates pushed onto operand stack",
+                  "slot": "VM Stack (top)",
+                  "value": "[4096, 8192, 2048]"
+                },
+                {
+                  "note": "Glyph program begins frame evaluation",
+                  "slot": "Table Context",
+                  "value": "glyf ('A')"
+                }
+              ]
+            },
+            {
+              "detail": "Write Store (WS) pops the decoded player coordinates and initial ray vector from the operand stack into indexed Storage Area slots pre-declared in maxp.maxStorage.",
+              "kind": "write",
+              "op": "WS (Write Store)",
+              "state": [
+                {
+                  "note": "Active player position and ray direction cached in VM RAM",
+                  "slot": "Storage[0..2]",
+                  "value": "{posX: 4096, posY: 8192, dir: 2048}"
+                },
+                {
+                  "note": "Storage Area allocation bound verified from maxp table",
+                  "slot": "maxp.maxStorage",
+                  "value": "64 slots"
+                },
+                {
+                  "note": "Operands consumed by WS instructions",
+                  "slot": "VM Stack (top)",
+                  "value": "[]"
+                }
+              ]
+            },
+            {
+              "detail": "The glyph program invokes a recursive FDEF subroutine defined in fpgm. Using RS to query map cells in Storage, 26.6 fixed-point MUL/DIV arithmetic, and IF/ELSE guards, the subroutine advances the ray step-by-step until it intersects a wall tile.",
+              "kind": "compute",
+              "op": "CALL FDEF#4 (DDA Step)",
+              "state": [
+                {
+                  "note": "Bounded recursive FDEF invocations substituting for a WHILE loop",
+                  "slot": "Call Stack Depth",
+                  "value": "5 / 64 frames"
+                },
+                {
+                  "note": "Grid cell where the DDA ray intersects a map wall",
+                  "slot": "Ray Cell (x, y)",
+                  "value": "(3, 4) -> WALL_HIT"
+                },
+                {
+                  "note": "Perpendicular wall distance encoded in 26.6 fixed-point units",
+                  "slot": "Hit Distance (26.6)",
+                  "value": "192 (3.00 units)"
+                }
+              ]
+            },
+            {
+              "detail": "SVTCA[y] aligns both the freedom and projection vectors to the vertical Y axis. SCFS (0x48) pops the computed column height and point index, relocating the glyph contour’s vertical bar vertices to project the 3D wall slice.",
+              "hardenedAbort": "Strict hardened policy (unhinted / auto-hinted fallback or non-typographic instruction cap) disables untrusted web-font bytecode execution and renders static outlines only—collapsing the hinting weird machine.",
+              "kind": "control",
+              "op": "SVTCA[y] + SCFS (0x48)",
+              "state": [
+                {
+                  "note": "Point movement constrained strictly along the Y axis",
+                  "slot": "Freedom / Proj Vector",
+                  "value": "(0, 1) [Y-axis]"
+                },
+                {
+                  "note": "Top control point of column bar repositioned by SCFS",
+                  "slot": "Glyph Point p12.y",
+                  "value": "+384 (6.0 px scaled)"
+                },
+                {
+                  "note": "Glyph outline now encodes one projected 3D vertical wall slice",
+                  "slot": "Output Geometry",
+                  "value": "Vertical bar contour updated"
+                }
+              ]
+            },
+            {
+              "detail": "The rasterizer scan-converts the modified glyph contours into pixels for the current frame. Updating font-variation-settings on the next animation tick restarts the hinting cycle with zero WebAssembly.",
+              "kind": "defense",
+              "op": "Scan-Convert & Commit Frame",
+              "state": [
+                {
+                  "note": "Hinted glyph contours rasterized to the browser surface",
+                  "slot": "Rasterizer Output",
+                  "value": "Column slice painted"
+                },
+                {
+                  "note": "Execution stayed within per-glyph instruction and stack budgets",
+                  "slot": "VM Termination",
+                  "value": "OK (HALT)"
+                },
+                {
+                  "note": "Next CSS variation update triggers the subsequent frame pass",
+                  "slot": "Clock Source",
+                  "value": "font-variation-settings"
+                }
+              ]
+            }
+          ],
+          "summary": "Traces one 3D ray column from CSS font-variation-settings through GETVARIATION, recursive FDEF ray-marching, and SCFS glyph-point projection."
+        },
+        {
+          "id": "bounds-and-recursion-check",
+          "name": "Recursive FDEF & Bounds Enforcement",
+          "steps": [
+            {
+              "detail": "Before any hinting bytecode runs, the browser passes the untrusted font through OpenType Sanitizer (OTS), validating sfnt table directories, offsets, checksums, and maxp declarations (maxStorage, maxStackElements, maxFunctionDefs).",
+              "kind": "read",
+              "op": "OTS Transcode & maxp Audit",
+              "state": [
+                {
+                  "note": "Structural transcoding rejects overlapping or truncated tables",
+                  "slot": "OTS Validator",
+                  "value": "PASS (sfnt re-serialized)"
+                },
+                {
+                  "note": "Interpreter pre-allocates fixed buffers from maxp profile",
+                  "slot": "maxp Limits",
+                  "value": "stack=256, storage=64, fdefs=13"
+                },
+                {
+                  "note": "Global FDEF subroutines registered once on font load",
+                  "slot": "fpgm Table",
+                  "value": "Loaded (13 FDEFs)"
+                }
+              ]
+            },
+            {
+              "detail": "Because TrueType has no native WHILE instruction, an iteration loop is expressed as a self-recursive FDEF using IF/ELSE and CALL. Each recursive step pushes a new return frame onto the interpreter’s internal call stack.",
+              "kind": "control",
+              "op": "CALL FDEF#1 (Recursive Loop)",
+              "state": [
+                {
+                  "note": "Return address and loop state tracked on VM call stack",
+                  "slot": "Call Stack Depth",
+                  "value": "32 / 64 frames"
+                },
+                {
+                  "note": "Cumulative interpreter steps counted against per-glyph budget",
+                  "slot": "Instruction Counter",
+                  "value": "4,200 ops"
+                },
+                {
+                  "note": "Storage and operand stack accesses remain within declared bounds",
+                  "slot": "Memory Safety",
+                  "value": "IN-BOUNDS"
+                }
+              ]
+            },
+            {
+              "detail": "A conceptual unbounded or overly deep recursive ray-march attempts to push past the interpreter’s maximum call-stack ceiling (e.g., 64 nested frames) or exceed its per-glyph instruction cap.",
+              "hardenedAbort": "Bounded interpreter (Rust Skrifa CallStack / hardened FreeType) aborts cleanly with CallStackOverflow / instruction-budget exceeded—preventing native stack exhaustion or renderer hangs.",
+              "kind": "compute",
+              "op": "CALL Depth > VM Ceiling",
+              "state": [
+                {
+                  "note": "Nesting depth hits interpreter ceiling without unwinding native stack",
+                  "slot": "Call Stack Depth",
+                  "value": "65 > 64 (LIMIT)"
+                },
+                {
+                  "note": "Execution halted before unbounded CPU consumption",
+                  "slot": "VM Status",
+                  "value": "TRAP: CallStackOverflow"
+                },
+                {
+                  "note": "Host renderer process remains responsive and uncorrupted",
+                  "slot": "Host Process",
+                  "value": "SAFE (fallback outline)"
+                }
+              ]
+            },
+            {
+              "detail": "A conceptual out-of-bounds Read/Write Store (RS/WS) or subglyph index outside maxp.maxStorage is evaluated against the VM’s backing storage buffer.",
+              "hardenedAbort": "Memory-safe Rust Skrifa slice indexing rejects out-of-bounds Storage Area access at the VM boundary—eliminating spatial memory corruption (heap overflows) even prior to sandbox isolation.",
+              "kind": "write",
+              "op": "RS / WS Out-of-Bounds Check",
+              "state": [
+                {
+                  "note": "Requested index exceeds allocated Storage Area slice length",
+                  "slot": "Requested Slot",
+                  "value": "Storage[96] (max=64)"
+                },
+                {
+                  "note": "Bounds-checked Rust slice prevents any out-of-bounds heap write",
+                  "slot": "Bounds Check",
+                  "value": "ERR: InvalidStorageIndex"
+                },
+                {
+                  "note": "Containment holds at both language-safety and sandbox layers",
+                  "slot": "Containment",
+                  "value": "Memory-Safe + Sandboxed"
+                }
+              ]
+            }
+          ],
+          "summary": "Models how OTS structural transcoding, bounded FDEF call stacks, and memory-safe Rust Skrifa slice indexing contain unbounded recursion and out-of-bounds VM state accesses."
+        }
+      ]
+    },
+    "title": "TrueType Hinting VM & Raycaster Slice Stepper",
+    "type": "stepper"
+  },
+  "mechanics": {
+    "heading": "Step-by-Step Mechanics & Computational Boundaries",
+    "subsections": [
+      {
+        "body": "TTF-DOOM splits a classic 3D raycaster across two distinct runtimes without using WebAssembly or canvas shaders. A minimal JavaScript host acts as the \"CPU,\" capturing WASD and arrow-key input, advancing high-level game state, and writing player coordinates and view orientation into custom OpenType variable-font axes (MOVX, MOVY, TURN) via CSS font-variation-settings. Whenever those CSS axes change, the browser invalidates the glyph layout and invokes its native TrueType hinting interpreter to re-grid-fit the glyph—turning the font rasterizer into a geometry-computing \"GPU.\" Inside the hinting program, the OpenType GETVARIATION instruction (opcode 0x91) pushes the active normalized axis values onto the VM stack as 2.14 fixed-point numbers, delivering fresh per-frame input directly into bytecode.",
+        "code": "[JavaScript Game Loop] --(CSS font-variation-settings: 'MOVX', 'MOVY', 'TURN')-->\n[Browser Font Rasterizer] --(fvar normalized coords)-->\n[TrueType Hinting VM: GETVARIATION -> FDEF DDA Raycaster -> SCFS] -->\n[Deformed Glyph Outline (Vertical Bar Columns) -> 3D Frame]",
+        "title": "The CPU/GPU Split: font-variation-settings & GETVARIATION"
+      },
+      {
+        "body": "Authoring a raycaster directly in raw TrueType assembly is notoriously error-prone because the 1991 instruction set imposes unusual arithmetic and control-flow constraints. Most arithmetic opcodes operate in 26.6 fixed-point representation: MUL computes (a * b) / 64, meaning unscaled small integers such as 1 * 4 silently truncate to 0 unless prescaled by 64. Furthermore, TrueType bytecode has no native WHILE loop construct; conditional iteration must be compiled into recursive FDEF subroutines invoked via CALL (gated by IF/ELSE/EIF), which in turn must stay under interpreter call-stack ceilings (roughly 64 nested frames in FreeType) and per-glyph instruction budgets. To make development tractable, 4RH1T3CT0R7 built a custom Python compiler (lexer, parser, and bytecode generator) that lowers a C-like DSL into 13 FDEF functions inside fpgm, producing a 6,580-byte doom.ttf binary.",
+        "code": "; Conceptual fixed-point DDA stepping via recursive FDEF (real TrueType opcodes)\nPUSHB[0] 4          ; Function ID 4 (dda_step)\nFDEF                ; Begin subroutine definition in fpgm\n  ; Load ray state from Storage Area (RS), check map cell\n  ; Advance ray coordinates using 26.6 fixed-point ADD / MUL / DIV\n  IF                ; Wall not yet hit AND remaining step budget > 0\n    PUSHB[0] 4      ; Push own function ID\n    CALL            ; Recurse (bounded by VM call-stack limit)\n  EIF\nENDF",
+        "title": "Recursive FDEF Raycasting & 26.6 Fixed-Point Constraints"
+      },
+      {
+        "body": "Once a ray hits a wall tile in the Storage Area map, the bytecode derives a projected column height from the perpendicular wall distance and writes it directly into the glyph’s vector outline. The target glyph (such as the letter 'A') is pre-constructed from multiple vertical bar contours. By executing SVTCA[y] to align both the freedom vector and projection vector to the vertical axis, followed by SCFS (0x48, Set Coordinate From Stack), the VM moves each bar’s control points vertically to match the computed perspective height. From a Language-Theoretic Security (LangSec) standpoint, this construction highlights a fundamental parser-versus-interpreter boundary failure: fonts are treated as passive stylistic assets fetched over untrusted networks, yet OpenType tables (maxp, fpgm, prep, glyf, fvar) carry an unrestricted Turing-complete bytecode language that executes automatically during text rasterization.",
+        "title": "SCFS Column Projection & Parser-vs-Interpreter Boundaries"
+      }
+    ]
+  },
+  "originStory": {
+    "callout": {
+      "body": "The moment a passive typographic asset format embeds a stack machine with mutable storage (RS/WS), conditional branching (IF/ELSE), recursive subroutines (FDEF/CALL), and live external inputs (GETVARIATION), font rasterization crosses the LangSec threshold from static data decoding into Turing-complete computation.",
+      "title": "The Weird-Machine Threshold"
+    },
+    "codeExample": {
+      "caption": "Conceptual TrueType hinting sequence illustrating real opcodes used to read variable-font axes, update Storage Area state, call a subroutine, and reposition a glyph point vertically",
+      "code": "; Inside fpgm (executed once on font load):\nPUSHB[0] 1          ; Register function ID 1\nFDEF\n  GETVARIATION      ; 0x91: push normalized fvar axes (2.14 fixed-point)\n  PUSHB[0] 0        ; Storage slot 0\n  SWAP\n  WS                ; Write active axis coordinate into Storage[0]\n  SVTCA[y]          ; Align freedom & projection vectors to Y axis\n  PUSHB[0] 12       ; Glyph control point index p12\n  PUSHB[0] 0\n  RS                ; Read computed 26.6 height from Storage[0]\n  SCFS              ; 0x48: Set Coordinate From Stack -> move p12.y\nENDF\n\n; Inside glyf (executed whenever the glyph rasterizes):\nPUSHB[0] 1\nCALL                ; Invoke FDEF#1 to compute and project geometry"
+    },
+    "heading": "Why Fonts Contain a 1991 Stack Virtual Machine",
+    "paragraphs": [
+      "In the late 1980s, Apple initiated an internal typography effort codenamed Project Royal to break free from Adobe’s PostScript Type 1 licensing fees and produce scalable outlines that looked crisp on both 72 DPI Macintosh screens and high-resolution printers. Released with Macintosh System 7 in May 1991—and subsequently licensed by Microsoft for Windows and unified into the OpenType standard—TrueType solved low-resolution pixel-grid alignment by embedding an imperative, stack-based bytecode virtual machine inside every font file. Rather than relying exclusively on rasterizer heuristics, font designers could ship executable hinting programs inside the Font Program (fpgm), Control Value Program (prep), and per-glyph (glyf) tables to programmatically snap outline control points to the pixel grid.",
+      "Decades later, OpenType Font Variations expanded this model with variable-font design axes (fvar) and the GETVARIATION opcode (0x91), allowing runtime axis coordinates—controlled from web pages through CSS font-variation-settings—to be pushed straight onto the hinting VM’s operand stack as 2.14 fixed-point values. Every modern operating system and web browser ships a TrueType bytecode interpreter (such as FreeType, Skrifa, DirectWrite, or CoreText) to maintain typographic fidelity across legacy and variable fonts.",
+      "In 2026, developer 4RH1T3CT0R7 (Artem) released TTF-DOOM (doom.ttf), a 6,580-byte TrueType font containing 13 custom FDEF functions compiled from a C-like DSL via a custom Python toolchain. By pairing a lightweight JavaScript game-state loop with native TrueType hinting bytecode driven through CSS font-variation-settings, TTF-DOOM executes a 3D Digital Differential Analyzer (DDA) raycaster entirely inside Apple’s 1991 font VM—repurposing glyph outline control points as vertical 3D wall columns with zero WebAssembly."
+    ]
+  },
+  "relatedIds": [
+    "fontemon",
+    "fontleak",
+    "llamatttf",
+    "doompdf"
+  ],
+  "securityAndHardening": {
+    "heading": "Real-World Impact & Defenses",
+    "intro": "While TTF-DOOM is a benign proof of concept, it makes visible an architectural risk that security engineers have battled for decades: untrusted fonts delivered via web pages, emails, and documents invoke a complex, Turing-complete virtual machine inside privileged graphics and rendering stacks.",
+    "mitigations": [
+      {
+        "detail": "Replacing legacy C font libraries (FreeType and C-based CoreText interpreters) with memory-safe Rust (Google’s Fontations/Skrifa stack, shipped in Chrome 133+) and Apple’s Swift TrueType VM eliminates spatial memory corruption—such as integer-wrap heap overflows and out-of-bounds storage writes—at compile and bounds-check time while preserving pixel-identical hinting parity.",
+        "layer": "PARSER",
+        "name": "Memory-Safe Font Stacks (Rust Skrifa/Fontations & Swift VM)"
+      },
+      {
+        "detail": "Browsers pass untrusted web fonts through OTS to parse, validate, and re-serialize sfnt table headers, offsets, checksums, and maxp bounds before rasterization. While OTS does not formally verify arbitrary hinting bytecode semantics, rejecting structurally malformed tables eliminates a broad class of parser bugs before the hinting VM ever runs.",
+        "layer": "PARSER",
+        "name": "OpenType Sanitizer (OTS) Structural Transcoding"
+      },
+      {
+        "detail": "Moving font parsing and hinting completely out of operating system kernels (away from Ring-0 drivers like legacy Windows win32k.sys) into least-privilege user-space sandboxes contains blast radius, while strict per-glyph instruction counters and call-stack ceilings (e.g., Skrifa’s CallStack limits) bound algorithmic denial-of-service loops.",
+        "layer": "SANDBOX",
+        "name": "User-Space Font Sandboxing & Bounded VM Execution Budgets"
+      },
+      {
+        "detail": "On modern high-DPI displays where manual pixel-grid hinting provides diminishing visual benefit, disabling untrusted bytecode execution in favor of deterministic auto-hinting—or adopting declarative outline formats without embedded Turing-complete VMs—eliminates the hinting weird machine at the specification layer.",
+        "layer": "SPEC",
+        "name": "Unhinted / Auto-Hinted Modes & LangSec Format Simplification"
+      }
+    ],
+    "realWorldImpact": [
+      "CVE-2011-3402 (Duqu / Windows win32k.sys, patched in MS11-087, December 2011): A critical TrueType font parsing zero-day in the Windows kernel-mode graphics driver actively exploited via crafted Word documents to achieve Ring-0 code execution—a watershed incident motivating OS-level font sandboxing.",
+      "CVE-2020-15999 (FreeType < 2.10.4, Chrome < 86.0.4240.111) & CVE-2025-27363 (FreeType ≤ 2.13.0): High-severity heap buffer overflows in C-based FreeType—including a 2020 zero-day in embedded PNG bitmap strikes (Load_SBit_Png) and a 2025 out-of-bounds write in TrueType GX and variable-font subglyph parsing—demonstrating the persistent vulnerability surface of C font parsers exposed to untrusted web typography.",
+      "Chrome 133 Fontations/Skrifa Migration (2025) & Apple’s Swift TrueType VM Rewrite: Driven by the Rule of Two and recurring C memory-safety bugs, Google migrated Chrome’s font stack on Android, ChromeOS, and Linux from FreeType to memory-safe Rust (Skrifa/Fontations), while Apple rewrote its legacy C TrueType hinting VM into memory-safe Swift validated across 10 million fuzz-minimized PDFs."
+    ]
+  },
+  "subtitle": "How 6,580 bytes of native TrueType hinting bytecode turn Apple’s 1991 pixel-grid-fitting stack VM into a 3D DDA raycaster—and why modern browsers and OS vendors rebuilt their font stacks in Rust and Swift."
+}

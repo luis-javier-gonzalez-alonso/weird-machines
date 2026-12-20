@@ -28,9 +28,13 @@ export function initHero({ onFilterByPower }) {
     `).join('');
 
     const cur = SPECTRUM_NODES[activeIdx];
+    const btnLabel = cur.power === 'Zero Weirdness'
+      ? 'Explore Modern Defense Stack & LangSec ↓'
+      : `Filter Catalog to "${cur.power}" ↓`;
+
     document.getElementById('spectrumReadout').innerHTML = `
       <span><strong style="color:${cur.color};">${escapeHtml(cur.name)}:</strong> ${escapeHtml(cur.desc)}</span>
-      <button class="btn btn-sm" id="btnFilterBySpectrum">Filter Catalog to "${escapeHtml(cur.power)}" ↓</button>
+      <button class="btn btn-sm" id="btnFilterBySpectrum">${escapeHtml(btnLabel)}</button>
     `;
 
     document.getElementById('btnFilterBySpectrum').addEventListener('click', () => {

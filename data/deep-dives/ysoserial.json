@@ -1,0 +1,379 @@
+{
+  "architecture": {
+    "heading": "The Property-Oriented Weird ISA",
+    "intro": "In Java's native serialization framework, the wire stream supplies the program graph, the JVM classpath supplies the instruction vocabulary, and ObjectInputStream acts as the execution engine invoking lifecycle hooks as objects are reconstructed.",
+    "isaTable": {
+      "headers": [
+        "Primitive",
+        "Host Mechanism",
+        "How It Works"
+      ],
+      "rows": [
+        [
+          "Program Tape",
+          "Java Serialization Stream (0xACED 0x0005)",
+          "Encodes an arbitrary directed object graph using type-code markers including TC_OBJECT (0x73), TC_CLASSDESC (0x72), TC_PROXYCLASSDESC (0x7D), and back-references (TC_REFERENCE 0x71)."
+        ],
+        [
+          "Instruction Set (Gadgets)",
+          "Classpath Serializable Classes",
+          "Any Serializable class reachable by the JVM ClassLoader acts as an opcode whose execution semantics are parameterized by its deserialized instance fields."
+        ],
+        [
+          "Clock / Entry Trigger",
+          "ObjectInputStream.readObject()",
+          "Automatically invokes custom readObject() and readResolve() hooks during stream reconstruction before returning a reference to the application caller."
+        ],
+        [
+          "Control-Flow Dispatch",
+          "Dynamic Proxies & Polymorphic Contracts",
+          "java.lang.reflect.Proxy (InvocationHandler.invoke()) and universal object contracts (hashCode(), equals(), toString()) redirect control across unrelated types."
+        ],
+        [
+          "Composition / ALU",
+          "Functor & Reflection Abstractions",
+          "Higher-order library classes (such as ChainedTransformer, ConstantTransformer, and InvokerTransformer) compose sequential state transformations over object references."
+        ],
+        [
+          "Effectful Sinks",
+          "Reflection & Bytecode Loading Hooks",
+          "Terminal gadgets bridge object-graph traversal to side-effecting JVM operations such as reflective invocation or class-defining mechanisms (e.g., TemplatesImpl)."
+        ]
+      ]
+    }
+  },
+  "id": "ysoserial",
+  "kicker": "Deep-Dive Chapter · Serialization & Object-Graph Weird Machines",
+  "lab": {
+    "description": "Step through conceptual Java ObjectInputStream state transitions for two Property-Oriented Programming (POP) graph patterns, and toggle JEP 290 ObjectInputFilter enforcement to see how pre-instantiation allowlists terminate unintended computation before gadgets materialize.",
+    "stepperConfig": {
+      "modeLabel": "Deserialization Policy",
+      "modes": [
+        {
+          "id": "baseline",
+          "label": "Unfiltered ObjectInputStream (Pre-JEP 290)"
+        },
+        {
+          "id": "hardened",
+          "label": "JEP 290 Allowlist + Depth Filter"
+        }
+      ],
+      "presets": [
+        {
+          "id": "proxy-functor-chain",
+          "name": "Proxy-Dispatched Functor Graph (CC1 Model)",
+          "steps": [
+            {
+              "detail": "ObjectInputStream reads the binary protocol header (STREAM_MAGIC 0xACED, STREAM_VERSION 0x0005) and prepares to parse the root TC_OBJECT (0x73) record. No application type check has executed yet.",
+              "kind": "read",
+              "op": "STREAM_HEADER (0xACED 0x0005)",
+              "state": [
+                {
+                  "note": "Valid Java Object Serialization v5 framing",
+                  "slot": "Stream Header",
+                  "value": "0xACED 0x0005"
+                },
+                {
+                  "note": "Top-level caller frame awaiting return value",
+                  "slot": "Call Stack",
+                  "value": "ObjectInputStream.readObject()"
+                },
+                {
+                  "note": "Stream parsed prior to caller cast",
+                  "slot": "App Type Check",
+                  "value": "PENDING (post-readObject)"
+                }
+              ]
+            },
+            {
+              "detail": "The stream declares TC_CLASSDESC (0x72) for sun.reflect.annotation.AnnotationInvocationHandler. ObjectInputStream resolves it on the classpath, allocates an instance, and enters its custom readObject() hook.",
+              "hardenedAbort": "JEP 290 ObjectInputFilter returned Status.REJECTED for sun.reflect.annotation.AnnotationInvocationHandler (not in allowlist com.example.dto.*;!*). InvalidClassException thrown before instantiation.",
+              "kind": "control",
+              "op": "RESOLVE_CLASS (AnnotationInvocationHandler)",
+              "state": [
+                {
+                  "note": "Root kickoff gadget allocated on JVM heap",
+                  "slot": "Current ClassDesc",
+                  "value": "AnnotationInvocationHandler"
+                },
+                {
+                  "note": "Lifecycle hook begins iterating memberValues map",
+                  "slot": "Active Hook",
+                  "value": "readObject() -> memberValues.entrySet()"
+                },
+                {
+                  "note": "No filter active in baseline mode",
+                  "slot": "Filter Decision",
+                  "value": "UNFILTERED"
+                }
+              ]
+            },
+            {
+              "detail": "Because memberValues is serialized as a TC_PROXYCLASSDESC (0x7D) dynamic proxy, invoking entrySet() dispatches through InvocationHandler.invoke(), bridging into a decorated Apache Commons Collections LazyMap.",
+              "hardenedAbort": "JEP 290 ObjectInputFilter rejects non-allowlisted dynamic proxy and collection descriptors and enforces graph-depth bounds (maxdepth=5), halting trampoline construction.",
+              "kind": "control",
+              "op": "PROXY_DISPATCH (TC_PROXYCLASSDESC -> invoke)",
+              "state": [
+                {
+                  "note": "Polymorphic bridge across unrelated interfaces",
+                  "slot": "Dispatch Target",
+                  "value": "Proxy -> InvocationHandler.invoke()"
+                },
+                {
+                  "note": "Nested map object receiving redirected lookup",
+                  "slot": "Wrapped Map",
+                  "value": "LazyMap (Commons Collections)"
+                },
+                {
+                  "note": "Nested graph depth increasing during parse",
+                  "slot": "Graph Depth",
+                  "value": "3"
+                }
+              ]
+            },
+            {
+              "detail": "LazyMap.get() evaluates its configured ChainedTransformer pipeline on a missing key, threading intermediate outputs sequentially through composed Transformer instances.",
+              "hardenedAbort": "Blocked by JEP 290 class allowlist and by Apache Commons Collections 3.2.2+ / 4.1+ (COLLECTIONS-580), which disables unsafe functor deserialization by default.",
+              "kind": "compute",
+              "op": "FUNCTOR_CHAIN (LazyMap -> ChainedTransformer)",
+              "state": [
+                {
+                  "note": "Higher-order composition acting as weird ALU",
+                  "slot": "Pipeline Stage",
+                  "value": "ChainedTransformer.transform()"
+                },
+                {
+                  "note": "Control remains entirely inside readObject()",
+                  "slot": "Parser Phase",
+                  "value": "Mid-Deserialization"
+                },
+                {
+                  "note": "Application DTO cast still unreached",
+                  "slot": "App Type Check",
+                  "value": "UNREACHED"
+                }
+              ]
+            },
+            {
+              "detail": "A terminal reflective functor triggers a side-effecting JVM invocation before readObject() returns. Only afterward does the caller's (ExpectedDTO) cast execute and fail with ClassCastException.",
+              "kind": "write",
+              "op": "REFLECTIVE_SINK (Pre-Cast Effect)",
+              "state": [
+                {
+                  "note": "Unintended computation completes inside parser",
+                  "slot": "Execution Result",
+                  "value": "Side-effecting sink invoked"
+                },
+                {
+                  "note": "Post-hoc cast fails only after chain finishes",
+                  "slot": "Post-Read Cast",
+                  "value": "ClassCastException (too late)"
+                },
+                {
+                  "note": "Input grammar accepted arbitrary classpath graph",
+                  "slot": "LangSec Diagnosis",
+                  "value": "Shotgun parser violation"
+                }
+              ]
+            }
+          ],
+          "summary": "Conceptual trace of an AnnotationInvocationHandler -> Proxy -> LazyMap -> ChainedTransformer graph executing inside readObject() before the caller's type cast."
+        },
+        {
+          "id": "hashmap-hashcode-chain",
+          "name": "HashMap Rehash Trampoline (CC6 Model)",
+          "steps": [
+            {
+              "detail": "ObjectInputStream parses 0xACED 0x0005 and begins reconstructing a standard java.util.HashSet backed by a HashMap. Because core JDK collections appear benign, outer container inspection alone is insufficient.",
+              "kind": "read",
+              "op": "STREAM_HEADER & TC_OBJECT (HashSet / HashMap)",
+              "state": [
+                {
+                  "note": "Standard JDK collection class descriptor",
+                  "slot": "Root Container",
+                  "value": "java.util.HashSet -> HashMap"
+                },
+                {
+                  "note": "Allowed if core collection types are permitted",
+                  "slot": "Stream Status",
+                  "value": "PARSING_ENTRIES"
+                },
+                {
+                  "note": "Caller expects a domain object, not a graph program",
+                  "slot": "App Type Check",
+                  "value": "PENDING (post-readObject)"
+                }
+              ]
+            },
+            {
+              "detail": "To restore serialized entries into internal hash buckets, HashMap.readObject() computes bucket indices by invoking key.hashCode() on each deserialized key object.",
+              "kind": "control",
+              "op": "REHASH_HOOK (HashMap.readObject -> hashCode)",
+              "state": [
+                {
+                  "note": "Universal Java contract serves as kickoff clock",
+                  "slot": "Active Hook",
+                  "value": "HashMap.readObject() -> key.hashCode()"
+                },
+                {
+                  "note": "Avoids AnnotationInvocationHandler entirely",
+                  "slot": "JDK 8u72 Patch",
+                  "value": "NOT TRIGGERED (alternate entry)"
+                },
+                {
+                  "note": "Preparing to resolve nested key descriptor",
+                  "slot": "Next Descriptor",
+                  "value": "Nested Map Key Object"
+                }
+              ]
+            },
+            {
+              "detail": "The nested key resolves to a TiedMapEntry gadget whose hashCode() delegates to getValue(), forwarding execution into a bound LazyMap.get() lookup.",
+              "hardenedAbort": "JEP 290 ObjectInputFilter returned Status.REJECTED for org.apache.commons.collections.keyvalue.TiedMapEntry (outside strict DTO allowlist). InvalidClassException raised prior to bucket insertion.",
+              "kind": "control",
+              "op": "RESOLVE_BRIDGE (TiedMapEntry -> LazyMap.get)",
+              "state": [
+                {
+                  "note": "Translates hashCode() contract into Map.get()",
+                  "slot": "Trampoline Gadget",
+                  "value": "TiedMapEntry.hashCode() -> getValue()"
+                },
+                {
+                  "note": "Re-enters lazy evaluation pipeline",
+                  "slot": "Target Map",
+                  "value": "LazyMap.get(key)"
+                },
+                {
+                  "note": "No allowlist checking nested descriptors in baseline",
+                  "slot": "Filter Decision",
+                  "value": "UNFILTERED"
+                }
+              ]
+            },
+            {
+              "detail": "LazyMap.get() evaluates its attached transformer chain over serialized fields, showing that patching a single entry gadget leaves other universal-contract paths reachable.",
+              "hardenedAbort": "Rejected by JEP 290 / JEP 415 context-specific allowlist and blocked at the library layer in Commons Collections 3.2.2+ / 4.1+.",
+              "kind": "compute",
+              "op": "GRAPH_EVALUATION (Transformer Pipeline)",
+              "state": [
+                {
+                  "note": "Sequential reflective dispatch inside readObject()",
+                  "slot": "Weird Computation",
+                  "value": "Transformer pipeline active"
+                },
+                {
+                  "note": "Depth and reference counts grow with chain length",
+                  "slot": "Graph Metrics",
+                  "value": "depth=4, refs=9"
+                },
+                {
+                  "note": "Execution completes inside stream parser",
+                  "slot": "Parser Phase",
+                  "value": "Mid-Deserialization"
+                }
+              ]
+            },
+            {
+              "detail": "In baseline mode, application type checks run only after HashSet.readObject() exits; in hardened mode, pre-instantiation filtering terminated the stream at Step 3 before any trampoline executed.",
+              "kind": "defense",
+              "op": "POST_DESERIALIZE_CAST (Boundary Comparison)",
+              "state": [
+                {
+                  "note": "Type cast runs too late to stop side effects",
+                  "slot": "Baseline Outcome",
+                  "value": "Chain completed prior to cast"
+                },
+                {
+                  "note": "Stream aborted on first disallowed TC_CLASSDESC",
+                  "slot": "Hardened Outcome",
+                  "value": "InvalidClassException @ Step 3"
+                },
+                {
+                  "note": "Restrict recognized types before allocation",
+                  "slot": "LangSec Principle",
+                  "value": "Validate grammar pre-instantiation"
+                }
+              ]
+            }
+          ],
+          "summary": "Conceptual trace showing how HashMap.readObject() -> hashCode() bypasses single-gadget fixes like JDK 8u72's AnnotationInvocationHandler patch, while JEP 290 blocks the nested gadget class before instantiation."
+        }
+      ]
+    },
+    "title": "Java ObjectInputStream POP Graph & JEP 290 Filter Tracer",
+    "type": "stepper"
+  },
+  "mechanics": {
+    "heading": "Step-by-Step Mechanics & Computational Boundaries",
+    "subsections": [
+      {
+        "body": "From a Language-Theoretic Security (LangSec) perspective, Java's ObjectInputStream violates the separation between input recognition and computation. Upon reading the 0xACED 0x0005 header and a TC_OBJECT (0x73) marker, the deserializer resolves the named class descriptor on the classpath, allocates an uninitialized object, populates its fields recursively, and immediately invokes any custom readObject() or readResolve() hooks. Because the caller's type cast—such as (ExpectedDTO) ois.readObject()—runs only after deserialization completes, the accepted input language is effectively the union of every Serializable class on the JVM classpath rather than the caller's intended schema.",
+        "code": "ObjectInputStream.readObject()\n  ├─ 1. Verify header (0xAC 0xED 0x00 0x05)\n  ├─ 2. Read TC_OBJECT / TC_CLASSDESC -> resolveClass() [JEP 290 check runs HERE]\n  ├─ 3. Allocate instance & recursively deserialize fields\n  ├─ 4. Invoke class-defined readObject() / readResolve() hooks  <-- POP graph executes\n  └─ 5. Return Object -> Caller executes (ExpectedDTO) cast      <-- Too late without filter",
+        "title": "1. Polymorphic Parsing Before Type Checking"
+      },
+      {
+        "body": "Java POP chains partition unintended computation into three composable layers: a Kickoff gadget whose readObject() deterministically calls a polymorphic method on a nested field (such as AnnotationInvocationHandler.readObject() prior to JDK 8u72 or HashMap.readObject() invoking key.hashCode()); Trampoline gadgets that bridge incompatible interfaces (such as java.lang.reflect.Proxy routing calls to InvocationHandler.invoke(), or TiedMapEntry translating hashCode() into Map.get()); and a Compositional Sink (such as Apache Commons Collections' ChainedTransformer or a bytecode-loading sink like TemplatesImpl). Because serialized fields parameterize each node and back-references (TC_REFERENCE) allow arbitrary graph topologies, a classpath containing higher-order functors and reflection primitives supports Turing-complete evaluation during parsing.",
+        "code": "[Kickoff: readObject()] ---> [Trampoline: Proxy / hashCode()] ---> [Functor Pipeline] ---> [Sink]\n  e.g. HashMap.readObject()     TiedMapEntry.hashCode()             LazyMap + Chained       Reflective /\n  or AnnotationInvocation       or Proxy.invoke()                   Transformer chain       Bytecode hook",
+        "title": "2. Anatomy of a POP Gadget Graph (Kickoff → Trampoline → Sink)"
+      },
+      {
+        "body": "Attempting to eliminate deserialization weird machines by patching individual gadgets produces a structural arms race. When JDK 8u72 hardened AnnotationInvocationHandler.readObject() by copying entries into a fresh LinkedHashMap, it broke the original CommonsCollections1 entry point while leaving alternative universal-contract kickoffs—such as HashSet/HashMap plus TiedMapEntry (CommonsCollections6)—completely viable. Similarly, Apache Commons Collections 3.2.2 and 4.1 (COLLECTIONS-580) disabled serialization of unsafe functor classes by default (requiring an explicit opt-in property to re-enable), yet unrelated libraries on enterprise classpaths continued to supply new gadget graphs. Permanently bounding this state machine requires shrinking the recognizer's input grammar prior to object instantiation via data-only formats or strict pre-instantiation allowlists.",
+        "title": "3. Why Single-Gadget Patching Fails & Where Computation Terminates"
+      }
+    ]
+  },
+  "originStory": {
+    "callout": {
+      "body": "Java ObjectInputStream collapses passive data parsing into graph-driven execution: an untrusted byte stream chooses both the instructions (any Serializable class on the classpath) and their operands (instance fields), while lifecycle hooks execute before the application validates the resulting object's type.",
+      "title": "The Weird-Machine Threshold"
+    },
+    "codeExample": {
+      "caption": "Java Object Serialization Stream Protocol framing (java.io.ObjectStreamConstants) and pre-cast lifecycle boundary",
+      "code": "Wire Framing:\n  AC ED        // STREAM_MAGIC\n  00 05        // STREAM_VERSION (Protocol v5)\n  73           // TC_OBJECT (new object instance)\n    72 ...     // TC_CLASSDESC (arbitrary Serializable class on classpath)\n    7D ...     // TC_PROXYCLASSDESC (dynamic proxy interface descriptor)\n    71 ...     // TC_REFERENCE (handle to previously read graph node)\n\nLifecycle Boundary:\n  // Hooks inside arbitrary classpath classes run BEFORE the cast to ExpectedDTO:\n  ExpectedDTO dto = (ExpectedDTO) objectInputStream.readObject();"
+    },
+    "heading": "From Marshalling State to Executing Object Graphs",
+    "paragraphs": [
+      "Java's native object serialization (java.io.Serializable and ObjectInputStream) was designed to persist complex in-memory object graphs and transmit them across JVMs for Remote Method Invocation (RMI). Rather than encoding flat records, the Java Object Serialization Stream Protocol (identified by magic bytes 0xAC 0xED and version 0x00 0x05) serializes full class descriptors, dynamic proxy descriptors, and cyclic object references, allowing classes to customize their own reconstruction through magic lifecycle hooks such as readObject() and readResolve().",
+      "Because ObjectInputStream resolves and instantiates whichever Serializable classes the incoming stream names—and runs their lifecycle hooks before returning an Object reference to the caller—untrusted streams gain control over object-graph topology and method dispatch across the entire JVM classpath. Building on Stefan Esser's Property-Oriented Programming (POP) paradigm (2009–2010), Chris Frohoff and Gabriel Lawrence demonstrated at OWASP AppSec California in January 2015 (\"Marshalling Pickles\") how harmless utility libraries such as Apache Commons Collections and Spring could be wired into executable gadget chains, releasing the proof-of-concept tool ysoserial.",
+      "In November 2015, Stephen Breen of FoxGlove Security showed that these classpath gadget chains yielded pre-authentication remote code execution across default deployments of major enterprise Java platforms—including Oracle WebLogic, Red Hat JBoss, IBM WebSphere, and Jenkins—turning Java deserialization into a textbook demonstration of how overly expressive wire formats birth unintended computation."
+    ]
+  },
+  "relatedIds": [
+    "pickle",
+    "rop",
+    "log4shell",
+    "dop"
+  ],
+  "securityAndHardening": {
+    "heading": "Real-World Enterprise Fallout & Defense-in-Depth",
+    "intro": "The ysoserial disclosures demonstrated that native Java deserialization creates a classpath-wide execution surface across middleware protocols, prompting both library-level hardening and JVM-level filtering standards.",
+    "mitigations": [
+      {
+        "detail": "Replace ObjectInputStream on untrusted network or storage boundaries with schema-driven, data-only encodings (such as Protocol Buffers or strictly typed JSON binding without polymorphic type-id instantiation) so parsers cannot instantiate arbitrary classes.",
+        "layer": "SPEC",
+        "name": "Eliminate Native Java Serialization at Trust Boundaries"
+      },
+      {
+        "detail": "Configure JVM-wide (jdk.serialFilter) or per-stream ObjectInputFilter policies with explicit allowlists terminating in reject-all (!*) plus structural caps (maxdepth, maxrefs, maxarray, maxbytes) so disallowed class descriptors trigger InvalidClassException before instantiation.",
+        "layer": "PARSER",
+        "name": "JEP 290 ObjectInputFilter Allowlists & Graph Bounds"
+      },
+      {
+        "detail": "On JDK 17+, register a JVM-wide filter factory via ObjectInputFilter.Config.setSerialFilterFactory() to apply narrow, call-site-specific allowlists across multi-framework applications where a single global filter is too broad.",
+        "layer": "PARSER",
+        "name": "JEP 415 Context-Specific Deserialization Filter Factories"
+      },
+      {
+        "detail": "Upgrade libraries that disable unsafe functor serialization by default (e.g., Apache Commons Collections 3.2.2+ and 4.1+ without enabling org.apache.commons.collections.enableUnsafeSerialization), minimize transitive classpath dependencies, and audit streams via JDK Flight Recorder (JFR) deserialization events.",
+        "layer": "SANDBOX",
+        "name": "Library Gadget Hardening & Classpath Minimization"
+      }
+    ],
+    "realWorldImpact": [
+      "AppSec California 2015 & ysoserial (January 2015): Chris Frohoff and Gabriel Lawrence presented \"Marshalling Pickles\" and released ysoserial, systematizing Java POP gadget chains across ubiquitous classpath dependencies including Apache Commons Collections and Spring.",
+      "Enterprise Middleware Wave (November 2015): FoxGlove Security's Stephen Breen demonstrated systemic pre-authentication deserialization exposure across enterprise Java servers, driving critical advisories including CVE-2015-4852 (Oracle WebLogic T3), CVE-2015-7501 (Red Hat JBoss JMXInvokerServlet), CVE-2015-8103 (Jenkins CLI, patched in 1.638 / LTS 1.625.2), and IBM WebSphere.",
+      "JVM & Library Hardening Milestones (2015–2021): Apache Commons Collections 3.2.2 and 4.1 (COLLECTIONS-580) disabled unsafe functor serialization by default; JDK 8u72 hardened AnnotationInvocationHandler (breaking CommonsCollections1 while leaving HashMap/TiedMapEntry paths viable); OpenJDK introduced JEP 290 in JDK 9 (backported to 8u121, 7u131, 6u141) and JEP 415 context-specific filter factories in JDK 17."
+    ]
+  },
+  "subtitle": "How Java's ObjectInputStream turns untrusted serialized object graphs and benign classpath libraries into a Property-Oriented Programming (POP) weird machine—and how pre-instantiation filtering bounds it."
+}

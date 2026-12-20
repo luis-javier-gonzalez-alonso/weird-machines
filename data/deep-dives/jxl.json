@@ -1,0 +1,376 @@
+{
+  "architecture": {
+    "heading": "The Weird ISA: Modular MA Trees as a Finite Raster Architecture",
+    "intro": "In JPEG XL Modular mode, the decoder’s per-sample context model and predictor selector form a deterministic, finite-depth combinational logic unit clocked by the image’s raster scan. Each hardware primitive of an unrolled digital circuit maps cleanly onto a normative feature of ISO/IEC 18181-1.",
+    "isaTable": {
+      "headers": [
+        "Primitive",
+        "Host Mechanism",
+        "How It Works"
+      ],
+      "rows": [
+        [
+          "Clock / Program Counter",
+          "Single-pass raster scan (x, y, c) across modular groups",
+          "The decoder visits samples strictly left-to-right, top-to-bottom across independent rectangular modular groups (up to 1024×1024 px each), advancing execution monotonically with no backward jumps."
+        ],
+        [
+          "Branching & Control Flow",
+          "Meta-Adaptive (MA) binary decision tree (if prop > threshold)",
+          "For every sample, the decoder traverses from root to leaf, testing causal neighbor values (W, N, NW, NE), coordinates (x, y), channel index (c), local gradients, or prior-channel values against signed integer thresholds."
+        ],
+        [
+          "ALU / Arithmetic & Logic",
+          "Leaf predictors + signed offsets (Zero, Left, Top, Gradient, Average, Weighted)",
+          "Each leaf chooses one of JPEG XL’s built-in spatial predictors (such as Zero, Left, Top, Gradient W+N−NW, or Weighted) plus a constant offset and optional multiplier, realizing Boolean gates and arithmetic via tree dispatch."
+        ],
+        [
+          "State / Register File",
+          "Previously decoded pixels & extra modular channels (up to 31-bit signed samples)",
+          "Causal neighbors in the current plane behave as short-range shift registers, while extra image channels (using signed 31-bit modular samples in Level 10) provide parallel state lanes readable by downstream channels."
+        ],
+        [
+          "Zero-Cost Constant Bus",
+          "Zero-bit rANS entropy coding (singleton zero-residual histogram)",
+          "When the MA tree predicts every sample exactly, all residuals equal 0; JPEG XL’s rANS coder compresses a single-symbol zero alphabet to zero bits, leaving only the header and serialized MA tree."
+        ],
+        [
+          "Halt / Termination Bound",
+          "Finite canvas dimensions, acyclic causal DAG & codestream level caps",
+          "Because samples can only inspect strictly causal (already decoded) neighbors or earlier channels, the computation forms a finite acyclic graph guaranteed to halt after width × height × channels evaluations."
+        ]
+      ]
+    }
+  },
+  "id": "jxl",
+  "kicker": "Deep-Dive Chapter · Images & Media · Bounded Raster Computation",
+  "lab": {
+    "description": "Step through how a JPEG XL Modular decoder evaluates per-pixel Meta-Adaptive (MA) decision trees with zero-bit residuals and multi-channel state lanes—and compare an unconstrained Level 10 / legacy parser against a hardened Level 5, depth-bounded decoder.",
+    "stepperConfig": {
+      "modeLabel": "Decoder Policy",
+      "modes": [
+        {
+          "id": "baseline",
+          "label": "Unconstrained Level 10 / Legacy Parser"
+        },
+        {
+          "id": "hardened",
+          "label": "Hardened Level 5 + Depth-Bounded Decoder"
+        }
+      ],
+      "presets": [
+        {
+          "id": "rule90-ca",
+          "name": "Rule 90 Cellular Automaton (61-Byte Zero-Residual Tree)",
+          "steps": [
+            {
+              "detail": "Parses minimal frame dimensions (256×128, 1-bit depth), initializes a singleton zero-symbol rANS distribution (0 bits per residual), and loads the 7-node MA decision tree.",
+              "kind": "read",
+              "op": "Decode Modular Header & MA Tree",
+              "state": [
+                {
+                  "note": "Single modular group (≤1024×1024 px)",
+                  "slot": "Canvas / Bitdepth",
+                  "value": "256×128 · 1-bit"
+                },
+                {
+                  "note": "7 internal/leaf decision nodes loaded",
+                  "slot": "MA Tree Nodes",
+                  "value": "7 (height = 4)"
+                },
+                {
+                  "note": "Singleton zero-symbol distribution compresses residuals to 0 bits",
+                  "slot": "rANS Residual Bits",
+                  "value": "0 bits / sample"
+                }
+              ]
+            },
+            {
+              "detail": "At top row (x=128, y=0), evaluates `y > 0` (false), `x > 127` (true), and `x > 128` (false), landing on leaf `- Set 1` to seed the initial live automaton cell without reading payload bits.",
+              "kind": "control",
+              "op": "Raster Row y=0 · Seed Center Cell (x=128)",
+              "state": [
+                {
+                  "note": "Top boundary row, center column",
+                  "slot": "Raster PC (x, y)",
+                  "value": "(128, 0)"
+                },
+                {
+                  "note": "Selected Predictor::Zero + offset 1",
+                  "slot": "MA Branch Path",
+                  "value": "y>0[F] → x>127[T] → x>128[F] → Set 1"
+                },
+                {
+                  "note": "Initial single-cell seed written to row 0",
+                  "slot": "Output Sample",
+                  "value": "1 (residual = 0)"
+                }
+              ]
+            },
+            {
+              "detail": "On the next scanline at (x=127, y=1), reads already-decoded causal neighbors NW=0 and NE=1; traverses `y>0[T] → NW>0[F] → NE>0[T]` to reach `- Set 1`, evaluating Rule 90 (`NW XOR NE = 1`).",
+              "kind": "compute",
+              "op": "Raster Row y=1 · Evaluate NW XOR NE at (127, 1)",
+              "state": [
+                {
+                  "note": "Second scanline, directly south-west of seed",
+                  "slot": "Raster PC (x, y)",
+                  "value": "(127, 1)"
+                },
+                {
+                  "note": "Strictly causal lookups from row y=0",
+                  "slot": "Causal Context",
+                  "value": "NW=0, N=1, NE=1, W=0"
+                },
+                {
+                  "note": "Leaf assigns 1 = (0 XOR 1) via tree dispatch",
+                  "slot": "MA Branch Path",
+                  "value": "y>0[T] → NW>0[F] → NE>0[T] → Set 1"
+                }
+              ]
+            },
+            {
+              "detail": "Commits `pixel[127, 1] = 1` into the causal framebuffer and advances the raster cursor monotonically to `(128, 1)`. Every subsequent row evolves one automaton generation with zero entropy bits.",
+              "kind": "write",
+              "op": "Commit Sample & Advance Monotonic Raster PC",
+              "state": [
+                {
+                  "note": "Monotonic single-pass scan prevents backward jumps",
+                  "slot": "Next Raster PC",
+                  "value": "(128, 1)"
+                },
+                {
+                  "note": "Row 1 exhibits Sierpinski / Rule 90 pattern (..., 1, 0, 1, ...)",
+                  "slot": "Framebuffer Row 1",
+                  "value": "...0, 1, 0, 1, 0..."
+                },
+                {
+                  "note": "Entire file remains header + serialized MA tree (~61 bytes)",
+                  "slot": "Total Payload Consumed",
+                  "value": "0 residual bits"
+                }
+              ]
+            },
+            {
+              "detail": "Conceptual parser stress-test: evaluates a malformed, deeply skewed MA tree chain during `DecodeTree`. A legacy recursive validator risks stack exhaustion; a hardened decoder enforces iterative tree-height verification.",
+              "hardenedAbort": "BLOCKED (CVE-2024-11498 Hardening / Iterative Height Check): Hardened libjxl (v0.10.4 / v0.11.1+) verifies MA tree height iteratively and rejects overly deep trees during DecodeTree before stack exhaustion.",
+              "kind": "defense",
+              "op": "Parser Stress-Test · Deep Skewed MA Tree Probe",
+              "state": [
+                {
+                  "note": "Malformed skewed chain exceeds safe tree-height threshold",
+                  "slot": "Probe Tree Height",
+                  "value": "> max_tree_height"
+                },
+                {
+                  "note": "Legacy recursive validation consumes call-stack depth linearly",
+                  "slot": "Validation Mode",
+                  "value": "Recursive (Unbounded)"
+                },
+                {
+                  "note": "Hardened mode aborts cleanly before pixel evaluation begins",
+                  "slot": "Parser Status",
+                  "value": "Stack Exhaustion Risk (Baseline)"
+                }
+              ]
+            }
+          ],
+          "summary": "Traces how a tiny 7-node MA decision tree computes Rule 90 (NW XOR NE) across a 1-bit modular plane with zero-bit rANS residuals, then illustrates why hardened decoders enforce iterative MA tree-height bounds."
+        },
+        {
+          "id": "sha256-lanes",
+          "name": "Multi-Channel 31-Bit State Machine (SHA-256 Schedule)",
+          "steps": [
+            {
+              "detail": "Parses the JPEG XL codestream signature, image dimensions, and modular group grid (independent tiles up to 1024×1024 px) that establish the finite, acyclic execution schedule.",
+              "kind": "read",
+              "op": "Parse Codestream Header & Modular Group Grid",
+              "state": [
+                {
+                  "note": "Standard ISO/IEC 18181-1 Modular codestream",
+                  "slot": "Format Mode",
+                  "value": "JPEG XL Modular (Lossless)"
+                },
+                {
+                  "note": "Strict west-to-east, row-to-row clock schedule",
+                  "slot": "Scan Order",
+                  "value": "Monotonic Raster DAG"
+                },
+                {
+                  "note": "Guaranteed termination over finite tile geometry",
+                  "slot": "Halting Property",
+                  "value": "Acyclic / Finite Steps"
+                }
+              ]
+            },
+            {
+              "detail": "Declares Level 10 parameters—signed 31-bit modular sample words and multiple extra channels functioning as parallel register lanes—to hold intermediate cryptographic state across the raster scan.",
+              "hardenedAbort": "BLOCKED (ISO/IEC 18181-1 Level 5 Policy): Hardened web-delivery decoder enforces Level 5 profile bounds (max 16-bit depth, max 4 extra channels, strict MA tree node caps) and rejects oversized Level 10 state-lane frames.",
+              "kind": "control",
+              "op": "Verify Codestream Level & Allocate 31-Bit Extra Channels",
+              "state": [
+                {
+                  "note": "Level 10 enables >16-bit depth and expanded extra channels",
+                  "slot": "Codestream Level",
+                  "value": "Level 10 (Authoring / Extended)"
+                },
+                {
+                  "note": "Tagged 31-bit signed values serve as machine words",
+                  "slot": "Sample Word Width",
+                  "value": "31-bit signed modular sample"
+                },
+                {
+                  "note": "Prior channels supply wide state inputs to downstream channels",
+                  "slot": "Extra State Lanes",
+                  "value": "Multi-channel register file"
+                }
+              ]
+            },
+            {
+              "detail": "At each scheduled (x, y) raster position, traverses a large compiled MA decision tree over prior-channel state lanes and causal neighbors to evaluate unrolled SHA-256 message-schedule and round operations.",
+              "kind": "compute",
+              "op": "Execute Unrolled SHA-256 Round Logic via MA Tree",
+              "state": [
+                {
+                  "note": "Compiled combinational logic dispatched via threshold branches",
+                  "slot": "Active Circuit Stage",
+                  "value": "SHA-256 Round r ∈ [0..63]"
+                },
+                {
+                  "note": "Reads W, N, and prior-channel words without violating causality",
+                  "slot": "Input Operands",
+                  "value": "Prev-channel words + W/N neighbors"
+                },
+                {
+                  "note": "Thousands of MA leaves encode arithmetic/bitwise transitions",
+                  "slot": "Decision Tree Dispatch",
+                  "value": "Compiled Lookup & Predictor Leaves"
+                }
+              ]
+            },
+            {
+              "detail": "Writes updated 31-bit intermediate words into the current channel’s framebuffer so downstream channels and subsequent raster rows observe the progressed hash state and feed-forward additions.",
+              "kind": "write",
+              "op": "Propagate Digest State to Downstream Channels",
+              "state": [
+                {
+                  "note": "Single-assignment write to (x, y, c); no mutation of past pixels",
+                  "slot": "State Commit",
+                  "value": "Write channel c[x, y] (SSA-like)"
+                },
+                {
+                  "note": "All 64 compression rounds unrolled spatially across the image grid",
+                  "slot": "Round Progress",
+                  "value": "Feed-Forward Accumulation"
+                },
+                {
+                  "note": "Zero memory-safety violations; 100% standards-conforming decode",
+                  "slot": "Memory Safety",
+                  "value": "In-bounds Modular Buffer Access"
+                }
+              ]
+            },
+            {
+              "detail": "In the final visible channel, MA leaves act as a pixel-space font ROM that converts the computed digest nibbles into rendered hexadecimal glyphs, halting deterministically at the final pixel.",
+              "kind": "defense",
+              "op": "Font ROM Lookup & Deterministic Acyclic Halt",
+              "state": [
+                {
+                  "note": "Output pixels visually render the file’s own SHA-256 digest",
+                  "slot": "Final Output Channel",
+                  "value": "Rendered Hex Digest Glyphs"
+                },
+                {
+                  "note": "No infinite loops possible under single-pass raster semantics",
+                  "slot": "Termination Guarantee",
+                  "value": "HALT @ (width−1, height−1)"
+                },
+                {
+                  "note": "In Rust decoders (jxl-rs) + sandboxes, compute stays strictly isolated",
+                  "slot": "Containment Posture",
+                  "value": "Memory-Safe & Resource-Bounded"
+                }
+              ]
+            }
+          ],
+          "summary": "Conceptual walkthrough of IRIS C2’s September 2026 bounded artificial CPU: extra channels hold tagged 31-bit words across an unrolled SHA-256 raster schedule, while a Level 5 hardened decoder bounds channel count and bit depth."
+        }
+      ]
+    },
+    "title": "Interactive JPEG XL MA Decision-Tree Raster Evaluator",
+    "type": "stepper"
+  },
+  "mechanics": {
+    "heading": "Step-by-Step Mechanics & Computational Boundaries",
+    "subsections": [
+      {
+        "body": "In JPEG XL’s Modular mode (ISO/IEC 18181-1), every channel sample at coordinate `(x, y)` is reconstructed as the sum of a spatial predictor output, a leaf-supplied constant offset, and a decoded residual scaled by a multiplier. To choose the predictor and entropy-coding context, the decoder walks a Meta-Adaptive (MA) binary decision tree encoded in the bitstream. Each internal node tests a single integer property—such as channel index `c`, group ID `g`, coordinates `x` and `y`, causal neighbor values (`W`, `N`, `NW`, `NE`), local gradients, or previously decoded channel values—against a signed threshold. When a crafted tree computes the exact target pixel value purely from these causal properties and leaf constants, every residual is identically zero. Because JPEG XL’s rANS entropy coder represents a singleton histogram (a distribution containing only symbol `0`) in zero bits, the pixel payload vanishes completely: an entire procedural image or cellular automaton collapses down to its container header plus a handful of serialized MA tree nodes, as demonstrated by Jon Sneyers’s 61-byte Sierpinski / Rule 90 files built with `libjxl`’s `jxl_from_tree`.",
+        "code": "Per-Sample Modular Evaluation Pipeline (Single-Pass Raster Clock):\n  1. Gather causal properties P = { c, g, x, y, W, N, NW, NE, grad, prev_channels }\n  2. Walk MA binary tree from root:\n       while node is internal:\n         node = (P[node.property] > node.threshold) ? node.left : node.right\n  3. Evaluate leaf:\n       pred = Predictor[node.predictor](W, N, NW, NE, ...) + node.offset\n       residual = rANS_Decode(node.context)   // 0 bits if singleton {0} alphabet\n       sample[c][y][x] = pred + residual * node.multiplier\n  4. Advance (x, y) monotonically left-to-right, top-to-bottom within modular group",
+        "title": "1. Modular Mode, MA Tree Traversal & Zero-Bit Residuals"
+      },
+      {
+        "body": "While 2021 JXL Art showcased compact single-channel automata, JayGLXR (IRIS C2) demonstrated in September 2026 (\"Turning the JXL Decoder into an Artificial CPU\") that the exact same standards-conforming pipeline can execute complex, multi-stage cryptographic circuits. Rather than relying on any decoder bug, the construction repurposes three normative Modular features: signed 31-bit sample values as tagged machine words, extra image channels as wide parallel state lanes, and thousands of MA tree decision nodes as a compiled instruction and lookup table. Guided by the strict west-to-east, row-to-row raster schedule, the image unrolls the SHA-256 message schedule, all 64 compression rounds, and feed-forward additions spatially across channels and scanlines. A final rendering channel maps the computed digest nibbles through a leaf-based font ROM into visible pixels, yielding a valid `.jxl` hashquine that computes and displays its own SHA-256 digest when decoded by stock `djxl`.",
+        "code": "Conceptual Multi-Channel Raster Schedule (Unrolled Finite Processor):\n  Channel 0..k   : Tagged 31-bit signed state lanes (message words & working registers a..h)\n  Scanlines y    : Clock ticks advancing SHA-256 message expansion & 64 unrolled rounds\n  MA Tree Leaves : Combinational dispatch (bit rotations, additions, carries, constants)\n  Final Channel  : Font ROM lookup mapping digest nibbles -> visible RGB output pixels",
+        "title": "2. From Cellular Automata to a 31-Bit Artificial CPU (SHA-256 Hashquine)"
+      },
+      {
+        "body": "From a Language-Theoretic Security (LangSec) standpoint, JPEG XL MA trees occupy a revealing middle ground in the Chomsky and circuit-complexity hierarchy: they are **Bounded / Unrolled**, not Turing-complete. Every sample is written once in deterministic raster order (analogous to static single-assignment form) and may inspect only strictly causal neighbors or earlier channels. Because there are no backward branches, dynamic pointers, or unbounded loops, any valid `.jxl` file defines a finite directed acyclic graph (DAG) of fixed size bounded by canvas dimensions, channel count, and MA tree depth—guaranteeing termination. Nevertheless, bounded does not automatically mean cheap: without strict parser-level validation of MA tree node counts, tree height, and profile ceilings, a tiny compressed input can still induce high CPU work or stack pressure during tree decoding, illustrating why formal termination guarantees must be paired with explicit resource budgets and memory-safe decoders.",
+        "title": "3. Formal Computational Class: Acyclic Bounded Circuits vs. Turing Completeness"
+      }
+    ]
+  },
+  "originStory": {
+    "callout": {
+      "body": "Embedding a programmable binary decision tree inside an image bitstream turns an entropy-coding context model into a deterministic combinational processor clocked by the raster scan. Yet because JPEG XL enforces a single-pass, strictly causal scan over finite modular groups, the resulting weird machine is a bounded acyclic circuit—expressive enough for cellular automata and unrolled SHA-256, but structurally prevented from looping forever.",
+      "title": "The Weird-Machine Threshold: Adaptive Context Models as Branching Programs"
+    },
+    "codeExample": {
+      "caption": "Conceptual jxl_from_tree MA decision tree synthesizing Rule 90 (NW XOR NE) over a 1-bit modular plane with zero-bit rANS residuals",
+      "code": "Width 256\nHeight 128\nBitdepth 1\nif y > 0\n  if NW > 0\n    if NE > 0\n      - Set 0\n    - Set 1\n  if NE > 0\n    - Set 1\n  - Set 0\nif x > 127\n  if x > 128\n    - Set 0\n  - Set 1\n- Set 0"
+    },
+    "heading": "From Adaptive Lossless Prediction to a Bounded Raster Processor",
+    "paragraphs": [
+      "JPEG XL (ISO/IEC 18181-1) pairs a lossy perceptual pipeline (VarDCT) with a general-purpose lossless coding framework called Modular mode, built to compress photographs, synthetic UI graphics, alpha planes, and auxiliary data channels. Traditional lossless formats rely on a small set of fixed spatial filters, but JPEG XL’s Modular mode lets the encoder ship a custom Meta-Adaptive (MA) binary decision tree inside the bitstream. At every pixel, the decoder walks this tree—branching on coordinates, causal neighboring pixels, local gradients, and earlier channels—to pick a spatial predictor and an rANS entropy-coding context.",
+      "To test and debug this machinery in the reference implementation `libjxl`, developers Luca Versari and Jon Sneyers introduced `jxl_from_tree`, a utility that compiles human-readable decision trees directly into valid `.jxl` bitstreams. In 2021, Sneyers and the JXL Art community demonstrated an unexpected consequence of this design: if an MA tree predicts every pixel of a mathematical pattern or elementary cellular automaton exactly, all prediction residuals become zero. Under JPEG XL’s rANS entropy coder, a singleton zero-symbol distribution occupies zero bits, allowing a Rule 90 Sierpinski triangle fractal to fit in a valid 61-byte image consisting solely of its minimal header and serialized decision tree.",
+      "Five years later, on September 5, 2026, security researcher JayGLXR (IRIS C2) pushed the same standards-conforming mechanism from 1-bit cellular automata to general finite-circuit compilation in \"Turning the JXL Decoder into an Artificial CPU.\" By combining thousands of MA decision nodes with signed 31-bit modular samples across extra state channels, the researchers compiled a self-referential SHA-256 hashquine inside a valid `.jxl` file. When decoded by an unmodified stock decoder (`djxl`), the image’s single-pass raster scan executes all 64 compression rounds and renders the file’s own cryptographic SHA-256 digest directly into the output pixels."
+    ]
+  },
+  "relatedIds": [
+    "heic",
+    "jbig2",
+    "svg-filters",
+    "wuffs"
+  ],
+  "securityAndHardening": {
+    "heading": "Real-World Impact, Milestones & Decoder Hardening",
+    "intro": "JPEG XL’s Modular MA trees demonstrate an essential LangSec principle: even a format whose specification guarantees termination by construction still exposes a non-trivial programmable surface whose resource bounds and parser memory safety must be rigorously enforced.",
+    "mitigations": [
+      {
+        "detail": "ISO/IEC 18181-1 structurally forbids backward jumps through single-pass causal raster execution over finite modular groups (up to 1024×1024 px). For untrusted web content, enforcing Level 5 codestream bounds caps resolution at 2²⁸ pixels (268,435,456 px), color depth at 16 bits, and extra channels at 4—preventing oversized Level 10 multi-channel 31-bit state machines from running in consumer viewers.",
+        "layer": "SPEC",
+        "name": "Acyclic Single-Pass Semantics & Level 5 Profile Enforcement"
+      },
+      {
+        "detail": "Parsers must enforce strict upper bounds on MA tree node counts and root-to-leaf height inside `DecodeTree` using iterative traversal rather than unbounded recursion. This hardening (shipped in `libjxl` v0.10.4 and v0.11.1 for CVE-2024-11498) eliminates stack-exhaustion denial-of-service vectors from deeply skewed decision trees.",
+        "layer": "PARSER",
+        "name": "Iterative Tree-Height Validation & Node-Count Caps"
+      },
+      {
+        "detail": "Replacing large legacy C++ image parsers with bounds-checked, pure-Rust decoders such as `jxl-rs` (adopted by Google Chrome and Mozilla Firefox) and `jxl-oxide` prevents complex MA tree evaluations or malformed modular streams from escalating into buffer overflows, out-of-bounds reads, or memory corruption.",
+        "layer": "LANGUAGE",
+        "name": "Memory-Safe Pure-Rust Decoders (jxl-rs / jxl-oxide)"
+      },
+      {
+        "detail": "Running JPEG XL decoding inside low-privilege utility or renderer sandboxes with explicit per-image memory and decode-time budgets ensures that even standards-conforming bounded circuits (such as large unrolled cryptographic hashquines) cannot exhaust host CPU or RAM.",
+        "layer": "SANDBOX",
+        "name": "Process Isolation & Per-Decode Resource Quotas"
+      }
+    ],
+    "realWorldImpact": [
+      "2021 — Procedural JXL Art & 61-Byte Cellular Automata (Jon Sneyers / libjxl): Using `libjxl`’s `jxl_from_tree` tool, JPEG XL co-creator Jon Sneyers demonstrated that Modular MA decision trees paired with zero-bit rANS residuals encode Sierpinski / Rule 90 cellular automata in as little as 61 bytes, revealing an accidental bounded raster processor inside ISO/IEC 18181-1.",
+      "2024 — libjxl Modular MA Tree Stack-Exhaustion Fix (CVE-2024-11498): Unconstrained recursive validation of deeply nested Modular MA trees in `libjxl` (`dec_ma.cc`) enabled stack exhaustion via crafted inputs; upstream PR #3943 (patched in `libjxl` v0.10.4 and v0.11.1) introduced iterative property validation and explicit tree-height limits.",
+      "September 2026 — Self-Hashing SHA-256 Artificial CPU (JayGLXR / IRIS C2): In \"Turning the JXL Decoder into an Artificial CPU,\" IRIS C2 constructed a standards-conforming `.jxl` hashquine using MA trees, tagged 31-bit modular samples, and extra state channels to execute all 64 SHA-256 rounds and render its own digest inside stock `djxl` without exploiting any software vulnerability."
+    ]
+  },
+  "subtitle": "How ISO/IEC 18181-1’s lossless Modular context-modeling trees double as a deterministic, acyclic raster processor—spanning Jon Sneyers’s 61-byte 2021 cellular automata and IRIS C2’s September 2026 self-hashing SHA-256 artificial CPU."
+}

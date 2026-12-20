@@ -1,0 +1,126 @@
+{
+  "architecture": {
+    "heading": "The Printf Virtual Machine ISA",
+    "intro": "Viewed through the lens of Language-Theoretic Security (LangSec), printf() implements a small accumulator-based virtual machine over the caller's memory. Rather than decoding binary opcodes, its interpreter loop scans conversion specifications left to right, accumulating printed-byte counts in an internal counter and committing modular snapshots back to caller-supplied pointers.",
+    "isaTable": {
+      "headers": [
+        "Primitive",
+        "Host Mechanism",
+        "How It Works"
+      ],
+      "rows": [
+        [
+          "Accumulator (ACC)",
+          "Internal printed-byte counter (cnt)",
+          "Tracks the total number of bytes formatted so far during a single printf() invocation; every literal byte, string, or padded integer advances cnt."
+        ],
+        [
+          "Bit Cell Memory",
+          "2-byte NUL-terminated cells",
+          "Encodes logical 0 as [00 00] and logical 1 as [XX 00] (for any non-zero byte XX), ensuring a safe NUL terminator immediately follows the value byte."
+        ],
+        [
+          "Bit Sensor (READ / OR)",
+          "%k$s string conversion",
+          "Reads positional pointer k as a C string: strlen([00 00]) emits 0 bytes while strlen([XX 00]) emits 1 byte, adding the bit directly to cnt."
+        ],
+        [
+          "Constant & Register ADD",
+          "%k$Wd and %k$.*m$d / %*m$d",
+          "Emits W padding bytes for fixed-width addition, or dynamically reads an integer from positional argument m to add a runtime register value to cnt."
+        ],
+        [
+          "Modular STORE",
+          "%k$hhn / %k$hn / %k$n",
+          "Writes cnt back to pointer k truncated to 1 byte (mod 256 via %hhn), 2 bytes (mod 65536 via %hn), or word width (%n), enabling wrap-around arithmetic."
+        ],
+        [
+          "Clock / Program Counter",
+          "External loop or stack cursor rewind",
+          "A single static pass forms a bounded circuit; unbounded computation is clocked either by an outer while (*d) loop or by overwriting printf()'s spilled format-string cursor on the stack."
+        ]
+      ]
+    }
+  },
+  "id": "printf-pop",
+  "kicker": "Deep-Dive Chapter · Libc / Format Strings",
+  "lab": {
+    "description": "Experiment with the printf() weird-machine interpreter across five verified constructions—OR Gate, Mod-256 NOT Gate, 2-Pass Universal NOR Gate, Dynamic-Precision Register Adder, and the printf-tac-toe ASCII Cell—and toggle libc hardening modes (Unprotected, glibc _FORTIFY_SOURCE=2, and MSVC Default) to observe exactly where modern runtimes halt %n-based computation.",
+    "labKey": "printfVm",
+    "title": "Interactive Printf Virtual Machine & Hardening Lab",
+    "type": "custom"
+  },
+  "mechanics": {
+    "heading": "Computational Mechanics & Execution Boundaries",
+    "subsections": [
+      {
+        "body": "To construct Boolean logic without native bitwise instructions, printf-oriented computation represents each bit in a 2-byte cell: [00 00] denotes 0, and [XX 00] (any non-zero first byte followed by a NUL byte) denotes 1. Reading a cell with %k$s adds its string length—0 or 1—to the internal byte counter cnt. Evaluating %1$s%2$s%3$hhn computes strlen(A) + strlen(B) and stores the 8-bit sum into cell C, yielding 0x00 only when both inputs are 0 and a non-zero value otherwise (an OR gate). Inversion exploits 8-bit modular wrap-around: %4$255d%1$s%2$hhn prints 255 padding bytes plus strlen(A), storing (255 + bit(A)) mod 256 so that 0 maps to 0xFF (truthy) and 1 wraps to 0x00 (falsy). Sequencing OR and NOT across two passes yields a functionally complete NOR gate, and repeating %k$s enables exact linear combinations—such as printf-tac-toe's cell renderer computing 32 + 47*P1 + 56*P2 to emit ASCII 32 (' '), 79 ('O'), or 88 ('X').",
+        "code": "/* Boolean gates and linear evaluation over 2-byte bit cells */\nOR  : \"%1$s%2$s%3$hhn\"                      /* C = (A + B) mod 256         */\nNOT : \"%4$255d%1$s%2$hhn\"                   /* Out = (255 + A) mod 256     */\nNOR : \"%1$s%2$s%3$hhn\" ; \"%4$255d%3$s%5$hhn\"/* 2-pass universal gate       */\nCELL: 47*\"%1$s\" + 56*\"%2$s\" + \"%4$32d%3$hhn\"/* 32=' ', 79='O', 88='X'      */",
+        "title": "1. Encoding Bit Cells & Universal Boolean Gates"
+      },
+      {
+        "body": "Beyond single-bit circuits, POSIX positional arguments (%k$) and dynamic width or precision specifiers (%*m$d and %.*m$d) give the format engine register-file addressing and multi-bit integer arithmetic. Instead of hard-coding literal padding widths, %4$.*1$d%4$.*2$d%3$hhn reads two runtime integers from argument slots 1 and 2, formats zero-padded fields of those lengths, and commits (R1 + R2) mod 256 via %hhn. Because positional arguments allow arbitrary re-reading of any slot without advancing a one-way stream cursor, a compiler can map higher-level abstract machines directly onto format strings. For example, HexHive's printbf (2018) translates Brainfuck tape-pointer increments, decrements, and cell arithmetic into combinations of dynamic precision (%1$.*1$d), modular wrap constants (255 or 65535), and %hhn/%hn stores.",
+        "code": "/* Register addition via POSIX dynamic precision (slot 4 holds 0) */\nADD_MOD256 : \"%4$.*1$d%4$.*2$d%3$hhn\"       /* *slot3 = (R1 + R2) mod 256  */\n\n/* Modular decrement of a 16-bit tape pointer (conceptual pattern) */\nDEC_MOD65K : \"%1$65535d%1$.*1$d%2$hn\"       /* *slot2 = (R1 - 1) mod 65536 */",
+        "title": "2. Dynamic Precision Arithmetic & Register Addressing"
+      },
+      {
+        "body": "In formal automata theory, a single left-to-right scan of a finite, immutable format string can evaluate only an acyclic combinational circuit of bounded depth. Achieving full Turing-completeness requires an unbounded clock. Two distinct clocking mechanisms appear in the literature. First, an external dispatcher loop such as while (*d) printf(fmt, ...);—used in Nicholas Carlini's 2020 IOCCC entry printf-tac-toe—resets cnt to zero on each cycle while persistent memory cells carry state across iterations. Second, Carlini et al. (USENIX Security 2015) demonstrated single-call self-looping under memory-corruption assumptions: when a libc implementation spills its internal format-string cursor pointer onto the stack, a %n write targeting that spilled pointer rewinds the cursor to an earlier offset in the format string. Because every branch inside printf() remains a legitimate edge in the binary's static Control-Flow Graph (CFG), this technique realizes Control-Flow Bending, executing arbitrary state transitions even under Fully-Precise Static Control-Flow Integrity (CFI).",
+        "code": "/* Bounded single pass vs. clocked Turing-complete execution */\nSingle pass  : Finite format string -> acyclic combinational circuit (bounded)\nExternal clk : while (*halt_flag) printf(fmt, args...); -> unbounded FSM/TM\nSelf-looping : %n overwrites spilled fmt cursor on stack -> single-call loop\n               (all machine branches remain valid static CFG edges)",
+        "title": "3. Clocking, Single-Call Rewind & Control-Flow Bending"
+      }
+    ]
+  },
+  "originStory": {
+    "callout": {
+      "body": "An output formatter becomes a general-purpose computer the moment its specification mixes three capabilities: an internal state accumulator (printed-byte count), random-access operand indexing (POSIX %k$), and a side-effecting write-back operator (%n). Removing the strict boundary between data formatting and memory mutation transforms a passive presentation DSL into a Turing-complete weird machine.",
+      "title": "The Weird-Machine Threshold"
+    },
+    "codeExample": {
+      "caption": "Intended ANSI C column-alignment use of %n versus the minimal composable state-transition primitives underlying Printf-Oriented Programming",
+      "code": "/* 1. Intended ANSI C (1989) specification use: measure column width */\nint col = 0;\nprintf(\"Header: %s%n\\n\", label, &col);   /* col <- bytes printed so far */\n\n/* 2. Composable primitives (POSIX positional args + C99 %hhn):\n *    - %k$s      : adds strlen(arg[k]) (0 or 1 for 2-byte bit cells)\n *    - %k$.*m$d  : adds dynamic integer value from arg[m] to byte count\n *    - %k$hhn    : stores (printed_bytes mod 256) into *(unsigned char*)arg[k]\n */\nprintf(\"%1$s%2$s%3$hhn\", bit_a, bit_b, out_cell); /* Conceptual OR gate */"
+    },
+    "heading": "From Column Alignment to a Libc Virtual Machine",
+    "paragraphs": [
+      "When the ANSI C committee standardized printf() in 1989, it included the %n conversion specifier for a benign layout task: recording how many characters had been emitted so far into a caller-provided integer pointer so programs could align multi-column text dynamically. Subsequent standardization added sub-word length modifiers such as %hhn (1-byte write) and %hn (2-byte write) in C99, while POSIX extensions introduced positional parameter addressing (%k$) and dynamic field widths and precisions (%*m$d, %.*m$d) to support localized message catalogs whose word order varies across human languages.",
+      "Individually, each specification feature serves a reasonable formatting requirement. Composed inside a single parser, however, they accidentally assemble the complete fetch-decode-execute substrate of a memory-mapped computer. Every formatted character increments an internal byte counter, %s senses whether a 2-byte cell is zero or non-zero, dynamic width and precision directives perform arbitrary addition, and %hhn commits the accumulator modulo 256 back into RAM—all without executing a single caller-supplied CPU instruction outside libc's legitimate formatting loop.",
+      "In 2015, Nicholas Carlini, Antonio Barresi, Mathias Payer, David Wagner, and Thomas R. Gross formalized this phenomenon at the 24th USENIX Security Symposium, proving that printf() is Turing-complete and introducing Control-Flow Bending (CFB). Their work demonstrated a foundational LangSec lesson: even when a program obeys every legal edge of a strict static Control-Flow Graph, an overly expressive standard-library interpreter can still host arbitrary computation inside data alone."
+    ]
+  },
+  "relatedIds": [
+    "dop",
+    "glibc-fsop",
+    "rop"
+  ],
+  "securityAndHardening": {
+    "heading": "Real-World Impact & Defenses",
+    "intro": "Format-string vulnerabilities (CWE-134) arise whenever untrusted data reaches the format-string parameter of a *printf family function. Printf-Oriented Programming demonstrates that such bugs are not merely information-disclosure or crash flaws: because the formatter embeds a Turing-complete state machine, hardening must eliminate the unintended write capability at the compiler, libc, and language-specification layers rather than relying on control-flow checks alone.",
+    "mitigations": [
+      {
+        "detail": "GCC and Clang warn or fail compilation when a non-literal format string is passed to a printf-family function without format arguments, catching accidental CWE-134 sinks before deployment.",
+        "layer": "COMPILER",
+        "name": "Static Format-String Diagnostics (-Wformat-security)"
+      },
+      {
+        "detail": "Routes printf calls through hardened wrappers (__printf_chk) that inspect the address of the format string at runtime; if %n appears in a format string residing in a writable memory segment (stack, heap, or writable data), glibc immediately aborts the process.",
+        "layer": "LIBC",
+        "name": "glibc _FORTIFY_SOURCE=2/3 Read-Only %n Check"
+      },
+      {
+        "detail": "Microsoft's C Run-Time (CRT) has disabled %n by default since Visual Studio 2005, triggering the invalid parameter handler upon encountering %n unless an application explicitly opts in via _set_printf_count_output(1).",
+        "layer": "LIBC",
+        "name": "MSVC Default %n Deprecation"
+      },
+      {
+        "detail": "Formatting engines in Rust (format!), Go (fmt), and Python (str.format / f-strings) omit memory-writing specifiers altogether and enforce type-checked, compile-time or read-only templates—removing the weird machine at the specification level.",
+        "layer": "SPEC",
+        "name": "Write-Free Format Specifications in Memory-Safe Languages"
+      }
+    ],
+    "realWorldImpact": [
+      "Control-Flow Bending (Carlini, Barresi, Payer, Wagner, & Gross, 24th USENIX Security Symposium, 2015): proved printf() is Turing-complete and demonstrated that standard-library format engines can bypass even Fully-Precise Static CFI without executing a single illegal indirect branch.",
+      "HexHive/printbf (EPFL, 2018): implemented a complete Brainfuck interpreter encoded inside a single printf() format string, illustrating practical compilation of an imperative language onto libc's formatting directives.",
+      "printf-tac-toe (Nicholas Carlini, 27th IOCCC Best of Show — Abuse of libc, 2020): constructed a playable Tic-Tac-Toe program whose board state updates, win checks, and ASCII rendering run entirely via printf() format-string logic clocked by a minimal while (*d) loop."
+    ]
+  },
+  "subtitle": "How ANSI C's %n write-back specifier and POSIX positional formatting turn a standard-library output routine into a Turing-complete virtual machine capable of bypassing static Control-Flow Integrity."
+}

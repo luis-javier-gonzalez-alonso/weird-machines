@@ -1,0 +1,426 @@
+{
+  "architecture": {
+    "heading": "The Weird ISA: Microarchitectural Cache-State Primitives",
+    "intro": "Flexo maps boolean circuit primitives onto physical cache residency and speculative pipeline dynamics. Instead of storing bits in architectural general-purpose registers or RAM, a Flexo program maintains a virtual register file of dummy memory addresses whose presence or absence in the CPU cache hierarchy (L1/L2/LLC) encodes state, driven forward by controlled branch-misprediction cycles.",
+    "isaTable": {
+      "headers": [
+        "Primitive",
+        "Host Mechanism",
+        "How It Works"
+      ],
+      "rows": [
+        [
+          "Weird Register (1-Bit Wire)",
+          "Differential pair of dummy cache lines (w+, w-) in L1/L2/LLC",
+          "Encodes logical 1 as (cached, evicted) and logical 0 as (evicted, cached). Invalid combinations (cached, cached) or (evicted, evicted) serve as built-in bit-wise error detectors."
+        ],
+        [
+          "NOT Gate (Logical Inversion)",
+          "Compile-time wire-label transposition",
+          "Swaps the pointer roles of (w+, w-) to (w-, w+) with zero runtime instructions, zero transient windows, and zero additional cache-noise exposure."
+        ],
+        [
+          "Boolean Logic (AND / OR / XOR)",
+          "Speculative dependent loads inside transient windows",
+          "Chains timing-dependent memory accesses during branch misprediction so output cache lines are speculatively loaded only when input cache residency satisfies the gate's truth table before pipeline squash."
+        ],
+        [
+          "Clock / Step Driver",
+          "Branch-misprediction cycles & speculative window scheduling",
+          "A slow-resolving architectural branch condition opens a bounded transient execution window during which speculative gate instructions race; architectural rollback commits only the resulting cache-state side effects."
+        ],
+        [
+          "Register Reset / Clear",
+          "Cache-line eviction (e.g., x86 CLFLUSH)",
+          "Explicitly evicts output dummy addresses from the cache hierarchy back to main memory prior to evaluating the next combinational gate layer."
+        ],
+        [
+          "Readout & Error Detection",
+          "Flush+Reload latency comparison (e.g., RDTSC timing)",
+          "Measures relative access latency of both rails (w+, w-) to classify hit vs. miss. Detecting an invalid (1, 1) or (0, 0) state triggers dynamic on-demand re-execution rather than static majority voting."
+        ]
+      ]
+    }
+  },
+  "id": "flexo",
+  "kicker": "Deep-Dive Chapter · Microarchitectural Computation",
+  "lab": {
+    "description": "Explore conceptual microarchitectural state transitions inside a Flexo dual-rail circuit. Step through how differential cache-line pairs evaluate a transient AND gate, perform zero-cost wire-swap negation, detect and recover from asynchronous cache noise, and terminate under hardware speculation barriers or PMU anomaly controls.",
+    "stepperConfig": {
+      "modeLabel": "Microarchitectural Defense Mode",
+      "modes": [
+        {
+          "id": "baseline",
+          "label": "Baseline (Speculative Execution Enabled)"
+        },
+        {
+          "id": "hardened",
+          "label": "Hardened (Speculation Fence + PMU Guard)"
+        }
+      ],
+      "presets": [
+        {
+          "id": "diff-and-gate",
+          "name": "Differential AND Gate via Transient Window",
+          "steps": [
+            {
+              "detail": "Output wire pair (out+, out-) is evicted from cache via CLFLUSH, while input wires A = 1 and B = 1 are encoded differentially across separate dummy cache lines. Architectural registers carry no logical bit values.",
+              "kind": "write",
+              "op": "FLUSH & ENCODE INPUTS",
+              "state": [
+                {
+                  "note": "Differential logical 1 (a+ cached, a- evicted)",
+                  "slot": "Wire A (a+, a-)",
+                  "value": "(CACHED, EVICTED)"
+                },
+                {
+                  "note": "Differential logical 1 (b+ cached, b- evicted)",
+                  "slot": "Wire B (b+, b-)",
+                  "value": "(CACHED, EVICTED)"
+                },
+                {
+                  "note": "Reset prior to gate evaluation",
+                  "slot": "Wire Out (o+, o-)",
+                  "value": "(EVICTED, EVICTED)"
+                },
+                {
+                  "note": "Nominal ISA state holds no circuit bits",
+                  "slot": "Arch Regs (ISA)",
+                  "value": "0x00000000"
+                }
+              ]
+            },
+            {
+              "detail": "A slow-resolving branch condition causes the branch predictor to speculate into the gate body, opening a bounded transient execution window.",
+              "hardenedAbort": "Hardware speculation barrier (LFENCE) serializes execution before the speculative load; the transient gate window never opens and output cache lines remain untouched.",
+              "kind": "control",
+              "op": "OPEN TRANSIENT WINDOW",
+              "state": [
+                {
+                  "note": "Branch predictor enters speculative path",
+                  "slot": "Pipeline State",
+                  "value": "SPECULATING"
+                },
+                {
+                  "note": "Input rail hits ready to satisfy dependent load",
+                  "slot": "Wire A & B (+ rails)",
+                  "value": "L1/LLC HIT"
+                },
+                {
+                  "note": "Awaiting transient memory access",
+                  "slot": "Wire Out (o+, o-)",
+                  "value": "(EVICTED, EVICTED)"
+                },
+                {
+                  "note": "No architectural changes committed",
+                  "slot": "Arch Regs (ISA)",
+                  "value": "0x00000000"
+                }
+              ]
+            },
+            {
+              "detail": "Because both a+ and b+ hit in cache, the speculative dependent load reaches o+ before branch resolution, bringing o+ into cache. The complementary path stalls on evicted rails, leaving o- uncached.",
+              "kind": "compute",
+              "op": "TRANSIENT DUAL-RAIL LOAD",
+              "state": [
+                {
+                  "note": "Speculatively fetched before window closes",
+                  "slot": "Wire Out (o+)",
+                  "value": "CACHED (HIT)"
+                },
+                {
+                  "note": "Dependent loads stalled on DRAM latency",
+                  "slot": "Wire Out (o-)",
+                  "value": "EVICTED (MISS)"
+                },
+                {
+                  "note": "Transient instructions still in reorder buffer",
+                  "slot": "Pipeline State",
+                  "value": "IN-FLIGHT"
+                },
+                {
+                  "note": "Pending speculative register values will be discarded",
+                  "slot": "Arch Regs (ISA)",
+                  "value": "0x00000000 (speculative)"
+                }
+              ]
+            },
+            {
+              "detail": "The branch resolves as mispredicted. The processor squashes all transient register and flag modifications, but the cache fill on o+ persists in the microarchitectural cache hierarchy.",
+              "kind": "control",
+              "op": "ARCHITECTURAL SQUASH",
+              "state": [
+                {
+                  "note": "All transient ISA side effects rolled back",
+                  "slot": "Pipeline State",
+                  "value": "RETIRED / SQUASHED"
+                },
+                {
+                  "note": "Architectural debugger sees no computed result",
+                  "slot": "Arch Regs (ISA)",
+                  "value": "0x00000000"
+                },
+                {
+                  "note": "Valid differential state survives rollback",
+                  "slot": "Wire Out (o+, o-)",
+                  "value": "(CACHED, EVICTED)"
+                },
+                {
+                  "note": "Cache residency preserves A AND B = 1",
+                  "slot": "Microarch Invariant",
+                  "value": "PERSISTENT"
+                }
+              ]
+            },
+            {
+              "detail": "Flush+Reload timing compares access latencies of o+ (fast cache hit) and o- (slow DRAM miss), decoding the differential pair (1, 0) as logical 1.",
+              "kind": "read",
+              "op": "FLUSH+RELOAD READOUT",
+              "state": [
+                {
+                  "note": "Fast cache hit (~40 cycles conceptual)",
+                  "slot": "Latency(o+)",
+                  "value": "LOW (HIT)"
+                },
+                {
+                  "note": "Slow memory miss (~250 cycles conceptual)",
+                  "slot": "Latency(o-)",
+                  "value": "HIGH (MISS)"
+                },
+                {
+                  "note": "Valid complementary pair -> logical 1",
+                  "slot": "Decoded Out",
+                  "value": "1 (VALID)"
+                },
+                {
+                  "note": "No re-execution required",
+                  "slot": "Error Flag",
+                  "value": "OK"
+                }
+              ]
+            }
+          ],
+          "summary": "Evaluates logical A AND B on dual-rail cache wires inside a branch-misprediction window and decodes the persistent cache-state output via Flush+Reload timing."
+        },
+        {
+          "id": "not-and-error-recovery",
+          "name": "Zero-Cost NOT & Differential Noise Recovery",
+          "steps": [
+            {
+              "detail": "To compute NOT(A) on A = 1, the Flexo compiler simply transposes the wire labels (a+, a-) -> (a-, a+). Negation completes with zero runtime instructions and zero speculative windows.",
+              "kind": "compute",
+              "op": "WIRE-SWAP NOT(A)",
+              "state": [
+                {
+                  "note": "Original differential bit = 1",
+                  "slot": "Input A (a+, a-)",
+                  "value": "(CACHED, EVICTED)"
+                },
+                {
+                  "note": "Relabeled pair = 0 at zero execution cost",
+                  "slot": "Wire ~A (a-, a+)",
+                  "value": "(EVICTED, CACHED)"
+                },
+                {
+                  "note": "No branch mispredictions consumed",
+                  "slot": "Speculative Windows",
+                  "value": "0"
+                },
+                {
+                  "note": "ISA state unchanged",
+                  "slot": "Arch Regs (ISA)",
+                  "value": "0x00000000"
+                }
+              ]
+            },
+            {
+              "detail": "A downstream gate evaluates output wire (z+, z-) during a transient window, but an asynchronous hardware prefetcher spuriously brings z+ into cache alongside the intended z- fill.",
+              "hardenedAbort": "PMU anomaly monitor detects an elevated burst of branch mispredictions and CLFLUSH operations matching a µWM signature and halts execution for telemetry review.",
+              "kind": "control",
+              "op": "GATE EVAL + CACHE NOISE",
+              "state": [
+                {
+                  "note": "Spurious prefetch pollutes z+ rail",
+                  "slot": "Wire Z (z+)",
+                  "value": "CACHED (NOISE)"
+                },
+                {
+                  "note": "Intended transient fill on z- rail",
+                  "slot": "Wire Z (z-)",
+                  "value": "CACHED (SIGNAL)"
+                },
+                {
+                  "note": "Hardware prefetcher caused dual-cached collision",
+                  "slot": "Cache Environment",
+                  "value": "NOISY"
+                },
+                {
+                  "note": "Error will be caught at readout",
+                  "slot": "Differential Check",
+                  "value": "PENDING"
+                }
+              ]
+            },
+            {
+              "detail": "Dual-rail latency measurement observes fast cache hits on both z+ and z-. Because valid bits must be complementary, (CACHED, CACHED) is immediately flagged as an illegal fault state.",
+              "kind": "read",
+              "op": "DUAL-RAIL TIMING PROBE",
+              "state": [
+                {
+                  "note": "Both rails report low-latency cache hits",
+                  "slot": "Observed (z+, z-)",
+                  "value": "(CACHED, CACHED)"
+                },
+                {
+                  "note": "Violates dual-rail invariant (1,0) or (0,1)",
+                  "slot": "Decoded Value",
+                  "value": "FAULT (1, 1)"
+                },
+                {
+                  "note": "Detected without redundant static voting",
+                  "slot": "Error Detection",
+                  "value": "TRIGGERED"
+                },
+                {
+                  "note": "Prevents silent bit-flip propagation",
+                  "slot": "Circuit Integrity",
+                  "value": "PROTECTED"
+                }
+              ]
+            },
+            {
+              "detail": "Rather than paying constant majority-of-five overhead on every gate, Flexo flushes the corrupted wire pair (z+, z-) and dynamically re-executes only the faulted circuit evaluation.",
+              "kind": "defense",
+              "op": "FLUSH & ON-DEMAND RETRY",
+              "state": [
+                {
+                  "note": "Corrupted output pair cleared via CLFLUSH",
+                  "slot": "Wire Z (z+, z-)",
+                  "value": "(EVICTED, EVICTED)"
+                },
+                {
+                  "note": "Dynamic retry invoked only on invalid states",
+                  "slot": "Recovery Policy",
+                  "value": "ON-DEMAND RE-EXEC"
+                },
+                {
+                  "note": "Low amortized overhead (~1.8% in benchmarks)",
+                  "slot": "Retry Counter",
+                  "value": "1"
+                },
+                {
+                  "note": "Ready for clean transient evaluation",
+                  "slot": "Pipeline State",
+                  "value": "RETRYING"
+                }
+              ]
+            },
+            {
+              "detail": "The re-executed transient window completes without prefetcher interference, producing a valid complementary pair (EVICTED, CACHED) that decodes cleanly to logical 0.",
+              "kind": "read",
+              "op": "VERIFIED DUAL-RAIL READOUT",
+              "state": [
+                {
+                  "note": "Valid complementary pair restored",
+                  "slot": "Observed (z+, z-)",
+                  "value": "(EVICTED, CACHED)"
+                },
+                {
+                  "note": "Cleanly decoded logical 0",
+                  "slot": "Decoded Value",
+                  "value": "0 (VALID)"
+                },
+                {
+                  "note": "High end-to-end accuracy (>= 97.8%) preserved",
+                  "slot": "Error Flag",
+                  "value": "RECOVERED"
+                },
+                {
+                  "note": "No plaintext intermediate bit exposed in ISA regs",
+                  "slot": "Arch Regs (ISA)",
+                  "value": "0x00000000"
+                }
+              ]
+            }
+          ],
+          "summary": "Illustrates compile-time wire-swap negation (NOT), built-in differential detection of a (1, 1) cache-noise fault, and Flexo's low-overhead dynamic re-execution."
+        }
+      ]
+    },
+    "title": "Flexo Differential Cache-Line Gate Simulator",
+    "type": "stepper"
+  },
+  "mechanics": {
+    "heading": "Step-by-Step Mechanics & Computational Boundaries",
+    "subsections": [
+      {
+        "body": "Early microarchitectural weird machines relied on single-rail encoding, where a single cache line represented 1 if resident and 0 if evicted. Single-rail circuits suffered from two severe limitations: logical negation required fragile timing inversions across multiple transient windows, and asynchronous microarchitectural noise (such as hardware prefetchers or cache set-associativity evictions) caused silent bit flips that could only be masked via expensive static redundancy such as majority-of-five execution. Flexo resolves both bottlenecks through dual-rail differential encoding. Every logical wire w is materialized as two dummy cache lines, (w+, w-). Logical 1 is encoded as (cached, evicted) and logical 0 as (evicted, cached). Because inversion is simply a compile-time relabeling of (w+, w-) to (w-, w+), NOT gates cost zero runtime instructions and introduce zero timing noise. Equally important, the two remaining states—(cached, cached) and (evicted, evicted)—are invalid codewords. Whenever cache noise corrupts a rail, Flexo detects the fault directly at readout and triggers dynamic on-demand re-execution, maintaining >= 97.8% end-to-end accuracy with roughly 1.8% amortized recovery overhead.",
+        "code": "Logical Bit | Rail w+ (Cache) | Rail w- (Cache) | Interpretation\n------------+-----------------+-----------------+------------------------\n     1      |     CACHED      |     EVICTED     | Valid logical TRUE\n     0      |     EVICTED     |     CACHED      | Valid logical FALSE\n   FAULT    |     CACHED      |     CACHED      | Prefetch / collision error -> Retry\n   FAULT    |     EVICTED     |     EVICTED     | Eviction / miss error      -> Retry",
+        "title": "1. Differential Cache-Line Encoding & Built-In Error Detection"
+      },
+      {
+        "body": "Hand-crafting thousands of transient boolean gates in assembly made prior µWMs impractical for non-trivial software. Flexo introduces the first end-to-end compiler translating high-level C/C++ functions into optimized microarchitectural weird-machine circuits. The compilation pipeline lowers C/C++ source through LLVM IR into a hardware-description representation (Verilog), invokes the open-source EDA synthesis suite Yosys to optimize and map the combinational logic into a minimal boolean netlist tailored to Flexo's dual-rail gate library (including compact AND, OR, and multi-input XOR structures evaluated inside transient execution windows), and emits x86-64 assembly implementing the cache-flushing, branch-training, transient-load, and timing-readout schedule. Compared to earlier hand-built µWM designs, Flexo reduces circuit size by 75–87% and accelerates execution by 1–2 orders of magnitude (roughly 25× faster), enabling automated compilation of full cryptographic primitives including SHA-1, AES, and the Simon block cipher.",
+        "code": "C/C++ Source (SHA-1, AES, Simon)\n   │\n   ▼  Frontend Lowering (LLVM IR -> Verilog)\nCombinational Circuit Description\n   │\n   ▼  EDA Logic Synthesis (Yosys)\nOptimized Dual-Rail Gate Netlist (Zero-Cost NOT + Compact AND/OR/XOR)\n   │\n   ▼  Flexo Microarchitectural Backend\nx86-64 Transient-Execution Assembly (Branch Windows + CLFLUSH + Flush+Reload)",
+        "title": "2. Automated C/C++-to-µWM Compilation Pipeline"
+      },
+      {
+        "body": "To evaluate real-world security implications, the Flexo authors built UPFlexo, an extension of the UPX executable packer that encrypts binary payloads (with AES or Simon) and executes the runtime decryption routine inside a compiled µWM. From an analysis perspective, µWMs break the foundational assumption of software debugging and dynamic instrumentation: that program semantics are fully captured by the architectural state transitions of retired instructions. Single-stepping a Flexo binary in a debugger serializes the pipeline, drains speculative windows, and disturbs cache residency, causing the weird machine to vanish or emit garbage. Pure architectural emulators likewise fail to execute the circuit because they do not model speculative cache side effects. Conversely, µWMs face strict physical boundaries: circuits remain orders of magnitude slower than native ISA execution, are sensitive to microarchitecture-specific timing thresholds and cache topologies, and generate highly distinctive hardware-event signatures (sustained bursts of branch mispredictions and cache flushes) visible to out-of-band Performance Monitoring Units (PMUs).",
+        "title": "3. UPFlexo, Debugger Blindness & Microarchitectural Boundaries"
+      }
+    ]
+  },
+  "originStory": {
+    "callout": {
+      "body": "A microarchitectural weird machine crosses the LangSec threshold when speculative pipeline rollbacks discard architectural register updates while leaving persistent state changes in the CPU cache hierarchy—turning unretired transient paths into a covert, Turing-complete boolean circuit substrate invisible to the nominal ISA.",
+      "title": "The Weird-Machine Threshold"
+    },
+    "codeExample": {
+      "caption": "Conceptual dual-rail Flexo wire encoding and zero-cost inversion (textbook abstraction)",
+      "code": "// Abstract Flexo dual-rail wire representation (two dummy cache lines per bit)\nstruct DiffWire { void *pos_line; void *neg_line; };\n\n// State encoding in CPU cache residency:\n//   Logical 1  <=>  cached(pos_line) && !cached(neg_line)\n//   Logical 0  <=> !cached(pos_line) &&  cached(neg_line)\n//   Error      <=>  both cached OR both evicted  --> trigger re-execution\n\n// Logical NOT requires zero transient instructions: swap wire labels only\nstatic inline DiffWire weird_not(DiffWire w) {\n    return (DiffWire){ .pos_line = w.neg_line, .neg_line = w.pos_line };\n}"
+    },
+    "heading": "From Transient Side Channels to Microarchitectural Weird Machines",
+    "paragraphs": [
+      "Modern out-of-order processors maintain a strict architectural contract—the Instruction Set Architecture (ISA)—while executing instructions speculatively behind the scenes to hide memory latency. When a branch prediction turns out to be wrong, the CPU squashes every transient instruction and restores architectural registers and memory as if the mispredicted path never ran. However, microarchitectural structures such as the L1, L2, and Last-Level Caches (LLC) retain footprints of speculative memory accesses. While Spectre-class research originally treated these lingering cache states as side channels for leaking secrets, Dmitry Evtyushkin et al. demonstrated at ASPLOS 2021 (\"Computing with Time: Microarchitectural Weird Machines\") that those exact side effects can be composed into general-purpose computation—building \"weird registers\" out of cache residency and \"weird gates\" out of transient execution.",
+      "Early microarchitectural weird machines (µWMs) were largely theoretical curiosities: they required painstaking manual assembly engineering, depended on fragile timing assumptions or Intel TSX transactions, consumed thousands of noisy single-rail gates for modest operations, and struggled with low reliability and slow throughput. From a Language-Theoretic Security (LangSec) standpoint, they exposed an uncharted unintended state machine living strictly below the ISA boundary—one that conventional binary analyzers, debuggers, and emulators cannot even observe because those tools inspect only committed architectural state.",
+      "At the 33rd USENIX Security Symposium in 2024, Ping-Lun Wang, Riccardo Paccagnella, Riad S. Wahby, and Fraser Brown (Carnegie Mellon University) introduced Flexo (\"Bending microarchitectural weird machines towards practicality\"), transforming µWMs from hand-crafted demonstrations into an automated, compiler-driven paradigm. By pairing a dual-rail differential cache-line encoding with an EDA-backed compiler (lowering C/C++ through LLVM IR and Yosys into transient boolean circuits), Flexo achieved 75–87% smaller circuits, roughly 25× higher throughput, and >= 97.8% accuracy on real cryptographic workloads—including SHA-1, AES, and Simon—culminating in UPFlexo, a proof-of-concept UPX packer whose decryption logic runs invisibly inside CPU speculation."
+    ]
+  },
+  "relatedIds": [
+    "mmu-pagefault",
+    "movfuscator",
+    "rop",
+    "dop"
+  ],
+  "securityAndHardening": {
+    "heading": "Research Milestones, Impact & Microarchitectural Defenses",
+    "intro": "Because microarchitectural weird machines operate entirely outside the architectural ISA state monitored by conventional security tools, mitigating and analyzing them requires defenses across hardware serialization, telemetry, emulation, and processor specification design.",
+    "mitigations": [
+      {
+        "detail": "Inserting serializing speculation barriers (such as x86 LFENCE or ARM CSDB) around sensitive control-flow boundaries prevents speculative memory loads from issuing before branch conditions resolve, collapsing the transient execution window that µWM gates require to mutate cache residency.",
+        "layer": "HARDWARE",
+        "name": "Speculation Barriers & Transient Window Serialization"
+      },
+      {
+        "detail": "Hardware Performance Monitoring Units (PMUs) can track microarchitectural telemetry invisible to software debuggers. Flexo circuits produce distinctive, sustained spikes in branch mispredictions, CLFLUSH retirements, and cache-miss ratios that out-of-band PMU anomaly detectors can flag reliably.",
+        "layer": "HARDWARE",
+        "name": "PMU-Based Microarchitectural Anomaly Detection"
+      },
+      {
+        "detail": "Executing untrusted binaries inside non-speculative ISA emulators neutralizes µWM logic outright because microarchitectural side effects do not exist in pure architectural models. For forensic reverse engineering, cache-modeling emulators such as WeMu simulate cache residency explicitly so analysts can inspect µWM circuits deterministically without single-step destruction.",
+        "layer": "SANDBOX",
+        "name": "Non-Speculative Sandboxing & Cache-Aware Emulation (WeMu)"
+      },
+      {
+        "detail": "Long-term architectural defenses aim to close the LangSec gap between ISA semantics and hardware state via speculative non-interference—buffering speculative cache fills in isolated structures until instruction retirement (clean-on-squash designs) so mispredicted paths can never commit persistent state to shared caches.",
+        "layer": "SPEC",
+        "name": "Speculative Non-Interference & Clean-on-Squash Caches"
+      }
+    ],
+    "realWorldImpact": [
+      "ASPLOS 2021 (Evtyushkin et al.): \"Computing with Time: Microarchitectural Weird Machines\" won a Distinguished Paper Award by proving that transient execution and cache residency can implement arbitrary boolean computation invisible to architectural debuggers.",
+      "USENIX Security 2024 (Wang, Paccagnella, Wahby, Brown): Flexo introduced differential cache-line encoding and the first high-level C/C++-to-µWM compiler (compiling SHA-1, AES, and Simon with >= 97.8% accuracy) alongside UPFlexo, demonstrating that µWM-based binary packing can frustrate standard static analyzers, debuggers, and architectural emulators.",
+      "Defensive Emulation Follow-Up (WeMu): The practicality demonstrated by Flexo prompted dedicated defensive research such as WeMu (\"Effective and Scalable Emulation of Microarchitectural Weird Machines\"), which models fine-grained cache state atop software emulators to allow deterministic analysis of µWM-obfuscated binaries."
+    ]
+  },
+  "subtitle": "How Flexo compiles high-level C/C++ cryptographic routines into differential cache-state boolean circuits executed purely inside speculative CPU pipelines—invisible to architectural debuggers and emulators."
+}

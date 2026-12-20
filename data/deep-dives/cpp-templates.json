@@ -1,0 +1,426 @@
+{
+  "architecture": {
+    "heading": "The Compile-Time Weird ISA",
+    "intro": "C++ template instantiation was specified as a parametric polymorphism mechanism, yet its semantic-analysis rules accidentally assemble every primitive of a pure functional computer. In this substrate, the compiler's abstract syntax tree (AST) and memoized template-instantiation type table act as append-only memory, explicit and partial template specializations serve as conditional dispatch, and nested template instantiation passes supply the execution clock.",
+    "isaTable": {
+      "headers": [
+        "Primitive",
+        "Host Mechanism",
+        "How It Works"
+      ],
+      "rows": [
+        [
+          "Immutable Values & Symbols",
+          "Non-type template parameters (`int`, `bool`) and tag `struct` types",
+          "Integer constants and empty marker types (such as `struct Nil {}`) encode numbers, tape symbols, and finite-state labels; once bound in a specialization, values are immutable."
+        ],
+        [
+          "Composite Data Structures",
+          "Nested class templates (`Pair<Head, Tail>`) and type aliases (`typedef` / `using`)",
+          "Recursive template nesting constructs persistent cons-lists, trees, and split Turing-machine tapes represented directly inside the compiler's internal type graph."
+        ],
+        [
+          "Conditional Branching",
+          "Explicit and partial template specialization (plus SFINAE)",
+          "The compiler's template argument matcher selects the most specialized matching definition, acting as pattern-matching dispatch for base cases and state-transition rules."
+        ],
+        [
+          "Unbounded Iteration / Clock",
+          "Recursive template instantiation passes",
+          "A template body referencing another specialization of itself (such as `is_prime<p, i - 1>`) advances computation step by step during semantic analysis until a base specialization matches."
+        ],
+        [
+          "Memoized Memory / Cache",
+          "Compiler AST and template-instantiation type table",
+          "Each distinct specialization `T<Args...>` is instantiated once and cached in the compiler's symbol/type table, creating a content-addressed, write-once memoization store for the translation unit."
+        ],
+        [
+          "Observable Output Channel",
+          "Constant-folded values, `static_assert`, or type-mismatch diagnostics",
+          "Computed results surface either as compile-time constants folded into generated code or—as in Erwin Unruh's 1994 demonstration—embedded inside compiler diagnostic messages naming instantiated types."
+        ]
+      ]
+    }
+  },
+  "id": "cpp-templates",
+  "kicker": "Deep-Dive Chapter · Protocols & Compilers",
+  "lab": {
+    "description": "Step through how the C++ compiler evaluates recursive template specializations as a compile-time state machine. Switch between Baseline mode (high instantiation budget) and Hardened mode (strict `-ftemplate-depth` and resource caps) to observe how compilers bound accidental compile-time computation.",
+    "stepperConfig": {
+      "modeLabel": "Compiler Guard Mode",
+      "modes": [
+        {
+          "id": "baseline",
+          "label": "Baseline (High Depth / Unbounded Model)"
+        },
+        {
+          "id": "hardened",
+          "label": "Hardened (Strict -ftemplate-depth & Budget)"
+        }
+      ],
+      "presets": [
+        {
+          "id": "unruh-prime-trace",
+          "name": "Unruh Prime Check (is_prime<5, 4>)",
+          "steps": [
+            {
+              "detail": "Semantic analysis of `Prime_print<5>` requests the compile-time enumerator `is_prime<5, 4>::prim`. Evaluating `5 % 4` yields `1` (non-zero) and `4 > 2` holds, so the compiler queues the recursive instantiation `is_prime<5, 3>`.",
+              "kind": "read",
+              "op": "INSTANTIATE is_prime<5, 4>",
+              "state": [
+                {
+                  "note": "Active template instantiation frame",
+                  "slot": "Current Frame",
+                  "value": "is_prime<5, 4>"
+                },
+                {
+                  "note": "Active semantic-analysis nesting level",
+                  "slot": "Instantiation Depth",
+                  "value": "1"
+                },
+                {
+                  "note": "Divisor check `5 % 4` is non-zero; recurse with `i - 1 = 3`",
+                  "slot": "Remainder / Branch",
+                  "value": "5 % 4 = 1 -> is_prime<5, 3>"
+                },
+                {
+                  "note": "Cached type-table entries so far",
+                  "slot": "Type Table Entries",
+                  "value": "1"
+                }
+              ]
+            },
+            {
+              "detail": "The compiler pushes a nested instantiation frame for `is_prime<5, 3>`. Because `5 % 3 = 2` (non-zero) and `3 > 2` holds, semantic analysis recurses again to instantiate `is_prime<5, 2>`.",
+              "kind": "compute",
+              "op": "INSTANTIATE is_prime<5, 3>",
+              "state": [
+                {
+                  "note": "Active template instantiation frame",
+                  "slot": "Current Frame",
+                  "value": "is_prime<5, 3>"
+                },
+                {
+                  "note": "Active semantic-analysis nesting level",
+                  "slot": "Instantiation Depth",
+                  "value": "2"
+                },
+                {
+                  "note": "Divisor check `5 % 3` is non-zero; recurse with `i - 1 = 2`",
+                  "slot": "Remainder / Branch",
+                  "value": "5 % 3 = 2 -> is_prime<5, 2>"
+                },
+                {
+                  "note": "Cached type-table entries so far",
+                  "slot": "Type Table Entries",
+                  "value": "2"
+                }
+              ]
+            },
+            {
+              "detail": "At `is_prime<5, 2>`, `5 % 2 = 1` confirms `5` is not divisible by `2`. Because the guard `(i > 2 ? p : 0)` now evaluates to `0`, the next template-id rewrites to `is_prime<0, 1>` to hit the terminating specialization.",
+              "kind": "control",
+              "op": "BRANCH (i > 2 ? p : 0) -> is_prime<0, 1>",
+              "state": [
+                {
+                  "note": "Active template instantiation frame",
+                  "slot": "Current Frame",
+                  "value": "is_prime<5, 2>"
+                },
+                {
+                  "note": "Active semantic-analysis nesting level",
+                  "slot": "Instantiation Depth",
+                  "value": "3"
+                },
+                {
+                  "note": "Guard flips `p` to `0`, steering dispatch to base specialization",
+                  "slot": "Remainder / Branch",
+                  "value": "5 % 2 = 1 -> is_prime<0, 1>"
+                },
+                {
+                  "note": "Cached type-table entries so far",
+                  "slot": "Type Table Entries",
+                  "value": "3"
+                }
+              ]
+            },
+            {
+              "detail": "Specialization lookup matches the explicit base case `template<> struct is_prime<0, 1> { enum { prim = 1 }; };`, halting recursion and unwinding `prim = 1` back through depths 3, 2, and 1 to `Prime_print<5>`.",
+              "hardenedAbort": "fatal error: recursive template instantiation exceeded maximum depth (-ftemplate-depth=3); compiler aborts nested instantiation before deeper frames can exhaust the semantic-analysis stack.",
+              "kind": "control",
+              "op": "MATCH SPECIALIZATION is_prime<0, 1>",
+              "state": [
+                {
+                  "note": "Explicit specialization terminates recursive chain",
+                  "slot": "Current Frame",
+                  "value": "is_prime<0, 1> [base]"
+                },
+                {
+                  "note": "Peak depth reached before unwinding",
+                  "slot": "Instantiation Depth",
+                  "value": "4 (unwinding -> 0)"
+                },
+                {
+                  "note": "Folded compile-time boolean result returned to Prime_print<5>",
+                  "slot": "Evaluated prim",
+                  "value": "1 (prime)"
+                },
+                {
+                  "note": "Memoized instantiations retained in compiler type table",
+                  "slot": "Type Table Entries",
+                  "value": "4"
+                }
+              ]
+            },
+            {
+              "detail": "Inside `Prime_print<5>::f()`, the compiler checks `D<5> d = prim;` with `prim == 1`. Whereas `0` converts to `void*` as a null pointer constant, `1` cannot convert to `void*`, causing the compiler to emit a diagnostic naming `D<5>`—printing the prime `5` at compile time.",
+              "kind": "write",
+              "op": "DIAGNOSTIC EMIT D<5> (1 -> void* fails)",
+              "state": [
+                {
+                  "note": "Enclosing template whose member triggers type error",
+                  "slot": "Current Frame",
+                  "value": "Prime_print<5>::f()"
+                },
+                {
+                  "note": "Instantiation stack unwound back to top level",
+                  "slot": "Instantiation Depth",
+                  "value": "0"
+                },
+                {
+                  "note": "Type-mismatch diagnostic acts as the compile-time output channel",
+                  "slot": "Compiler Diagnostic",
+                  "value": "cannot convert '1' to 'D<5>'"
+                },
+                {
+                  "note": "Prime number surfaced without producing an executable",
+                  "slot": "Observed Output",
+                  "value": "5 (prime)"
+                }
+              ]
+            }
+          ],
+          "summary": "Traces how Erwin Unruh's 1994 recursive template specialization determines that 5 is prime purely inside the C++ compiler's type-instantiation engine, and how a tight `-ftemplate-depth` cap halts deep nesting."
+        },
+        {
+          "id": "veldhuizen-tm-step",
+          "name": "Veldhuizen Tape Transition & Budget Guard",
+          "steps": [
+            {
+              "detail": "Following Todd Veldhuizen's 2003 construction, the compiler canonicalizes the initial Turing-machine configuration as a nested type splitting the tape into a left list (`Nil`), current head symbol (`SymA`), and right list (`Pair<SymB, Nil>`).",
+              "kind": "read",
+              "op": "CANONICALIZE Config<Q0, Nil, SymA, Pair<SymB, Nil>>",
+              "state": [
+                {
+                  "note": "Current finite-state machine label encoded as a tag type",
+                  "slot": "TM State Type",
+                  "value": "Q0"
+                },
+                {
+                  "note": "Immutable cons-list of symbols to the left of the head",
+                  "slot": "Left Tape Type",
+                  "value": "Nil"
+                },
+                {
+                  "note": "Symbol currently under the read/write head",
+                  "slot": "Head Symbol",
+                  "value": "SymA"
+                },
+                {
+                  "note": "Immutable cons-list of symbols to the right of the head",
+                  "slot": "Right Tape Type",
+                  "value": "Pair<SymB, Nil>"
+                }
+              ]
+            },
+            {
+              "detail": "Template specialization lookup resolves `Delta<Q0, SymA>`, matching the partial/explicit transition rule that specifies writing `SymB`, moving `Right`, and transitioning to state `Q1`.",
+              "kind": "control",
+              "op": "MATCH Delta<Q0, SymA> -> (Q1, SymB, Right)",
+              "state": [
+                {
+                  "note": "Next state yielded by specialization typedef",
+                  "slot": "Next State",
+                  "value": "Q1"
+                },
+                {
+                  "note": "Replacement symbol to push onto the left tape list",
+                  "slot": "Write Symbol",
+                  "value": "SymB"
+                },
+                {
+                  "note": "Head-movement specialization selector",
+                  "slot": "Move Direction",
+                  "value": "MoveRight"
+                },
+                {
+                  "note": "Transition table encoded purely as compile-time specializations",
+                  "slot": "Dispatch Mechanism",
+                  "value": "Explicit template specialization"
+                }
+              ]
+            },
+            {
+              "detail": "Because template arguments are immutable, shifting the head right constructs fresh nested types: `SymB` is prepended onto the left list (`Pair<SymB, Nil>`), the head becomes the right list's `head` (`SymB`), and the right list advances to its `tail` (`Nil`).",
+              "kind": "compute",
+              "op": "REWRITE TAPE Pair<SymB, Nil> | SymB | Nil",
+              "state": [
+                {
+                  "note": "Updated state tag type",
+                  "slot": "TM State Type",
+                  "value": "Q1"
+                },
+                {
+                  "note": "Previous head position replaced with written symbol SymB",
+                  "slot": "Left Tape Type",
+                  "value": "Pair<SymB, Nil>"
+                },
+                {
+                  "note": "Popped from previous Right::head",
+                  "slot": "Head Symbol",
+                  "value": "SymB"
+                },
+                {
+                  "note": "Advanced to previous Right::tail",
+                  "slot": "Right Tape Type",
+                  "value": "Nil"
+                }
+              ]
+            },
+            {
+              "detail": "`Run<Config<Q1, Pair<SymB, Nil>, SymB, Nil>>` invokes the next transition via recursive instantiation. In general, deciding whether an arbitrary `Run<...>` sequence terminates reduces to the Halting Problem, so compilers enforce finite recursion and memory budgets.",
+              "hardenedAbort": "Compilation aborted by hardened build policy: recursive template instantiation budget / `-ftemplate-depth` ceiling reached, preventing non-terminating evaluation or runaway type-table memory growth.",
+              "kind": "write",
+              "op": "RECURSE Run<Config<Q1, ...>>",
+              "state": [
+                {
+                  "note": "Next configuration instantiated as a distinct type-table entry",
+                  "slot": "Active Metafunction",
+                  "value": "Run<Config<Q1, Pair<SymB, Nil>, SymB, Nil>>"
+                },
+                {
+                  "note": "Each transition allocates new immutable type nodes in compiler RAM",
+                  "slot": "Type Graph Growth",
+                  "value": "Monotonic (append-only cache)"
+                },
+                {
+                  "note": "General termination cannot be statically decided by the compiler",
+                  "slot": "Halting Status",
+                  "value": "Undecidable without resource cap"
+                },
+                {
+                  "note": "Active defense checked on every nested instantiation frame",
+                  "slot": "Guard Policy",
+                  "value": "-ftemplate-depth & memory quota"
+                }
+              ]
+            },
+            {
+              "detail": "When a transition enters the designated halting state `QHalt`, the explicit specialization `Run<Config<QHalt, L, H, R>>` matches without recursing further, returning the final tape type as a compile-time result.",
+              "kind": "defense",
+              "op": "HALT SPECIALIZATION Run<Config<QHalt, ...>>",
+              "state": [
+                {
+                  "note": "Terminal state stops recursive template instantiation",
+                  "slot": "TM State Type",
+                  "value": "QHalt"
+                },
+                {
+                  "note": "Final tape configuration preserved in compiler symbol table",
+                  "slot": "Result Type",
+                  "value": "Config<QHalt, Pair<SymB, Nil>, SymB, Nil>"
+                },
+                {
+                  "note": "Zero runtime loop instructions needed for compile-time evaluation",
+                  "slot": "Runtime Overhead",
+                  "value": "0 instructions (compile-time folded)"
+                },
+                {
+                  "note": "Compilation completes cleanly within resource bounds",
+                  "slot": "Compiler Status",
+                  "value": "HALTS & FOLDS"
+                }
+              ]
+            }
+          ],
+          "summary": "Models a single transition step of Todd Veldhuizen's 2003 compile-time Turing machine using immutable `Pair<Head, Tail>` tape types, alongside how compiler depth and memory budgets bound non-terminating evaluation."
+        }
+      ]
+    },
+    "title": "Compile-Time Template Instantiation & Recursion Stepper",
+    "type": "stepper"
+  },
+  "mechanics": {
+    "heading": "Computational Model & Formal Boundaries",
+    "subsections": [
+      {
+        "body": "Viewed through programming-language theory, C++ template metaprogramming is an accidental pure functional language embedded inside a statically typed imperative compiler. Template arguments behave as immutable bindings with referential transparency: instantiating a metafunction with identical type or non-type arguments always yields the same cached type-table entry. Because templates have no mutable variables or imperative loops, developers represent algebraic data with nested class templates, encode branches through explicit and partial specialization (or SFINAE substitution rules), and express iteration exclusively as recursion. Unlike ordinary C++ expressions evaluated at runtime, every step of this functional evaluator executes during semantic analysis inside the compiler process itself.",
+        "code": "// Immutable algebraic data and pattern-matched dispatch\nstruct Nil {};\n\ntemplate <class Head, class Tail>\nstruct Pair {\n    using head = Head;\n    using tail = Tail;\n};\n\ntemplate <class List> struct Length;\ntemplate <> struct Length<Nil> { static constexpr int value = 0; };\ntemplate <class H, class T>\nstruct Length<Pair<H, T>> {\n    static constexpr int value = 1 + Length<T>::value;\n};",
+        "title": "Templates as a Pure Functional Language"
+      },
+      {
+        "body": "Although Unruh's 1994 prime-number program convinced the C++ community that templates could compute arbitrary functions, the claim remained a folk theorem until Todd L. Veldhuizen's 2003 technical report, \"C++ Templates are Turing Complete.\" Veldhuizen gave an explicit simulation of an arbitrary Turing machine inside the C++ template system: an unbounded tape is split around the read/write head into two functional `Pair<Head, Tail>` lists (left and right of the head) plus the current symbol type; machine states and alphabet symbols are encoded as distinct types; and the transition function is implemented via template specializations that map `(State, Symbol)` pairs to `(NextState, WriteSymbol, Direction)`. A recursive `Run` metafunction repeatedly rewrites the configuration type until a halting specialization matches. The theoretical corollary is stark: because any Turing machine reduces to template instantiation, deciding whether an arbitrary C++ translation unit finishes compiling is equivalent to the Halting Problem and is therefore undecidable in the general case.",
+        "code": "// Conceptual sketch of Veldhuizen's (2003) split-tape configuration\ntemplate <class State, class Left, class HeadSym, class Right>\nstruct Config {};\n\n// Transition specialization: Delta<State, HeadSym>\n// defines NextState, WriteSym, and Direction (MoveLeft / MoveRight)\ntemplate <class State, class Sym> struct Delta;\n\n// Recursive evaluator terminates only when a halting specialization matches\ntemplate <class Cfg> struct Run;",
+        "title": "Todd Veldhuizen's 2003 Turing Machine Proof"
+      },
+      {
+        "body": "From a Language-Theoretic Security (LangSec) perspective, C++ templates demonstrate why allowing unbounded rewrite rules inside a parser or type checker introduces compilation-time denial-of-service risks. Even when compilers cap linear recursion depth via `-ftemplate-depth`, branching recursion or deeply nested composite types (such as repeatedly pairing a type with itself) can expand the compiler's internal type graph and mangled symbol names exponentially in just a few dozen source lines. Modern C++ (C++11 through C++20) responded by introducing `constexpr` and `consteval`, steering intentional compile-time computation out of the template type-matcher and into an explicit constant-expression interpreter equipped with deterministic step and loop ceilings. Even so, the underlying type-system pattern proved recurrent: decades later, analogous accidental Turing-complete machines were demonstrated in Java generics subtyping (2016) and TypeScript's conditional type system (2025).",
+        "title": "Bounded Evaluation, Exponential Blowup, and Modern constexpr"
+      }
+    ]
+  },
+  "originStory": {
+    "callout": {
+      "body": "Templates crossed the weird-machine threshold the moment three benign generic-programming features interacted: parametric instantiation, pattern-matched specialization, and self-referential recursion. Together they turned C++ semantic analysis into an unintended pure-functional evaluator whose termination is undecidable.",
+      "title": "The Weird-Machine Threshold"
+    },
+    "codeExample": {
+      "caption": "Conceptual adaptation of Erwin Unruh's 1994 prime-number template recursion (ANSI X3J16-94-0075 / ISO WG21-N0462), using explicit specialization and a void*-only constructor to surface primes in compiler diagnostics.",
+      "code": "template <int i> struct D {\n    D(void*);        // 0 converts as null pointer; 1 triggers a type error\n    operator int();\n};\n\ntemplate <int p, int i> struct is_prime {\n    enum { prim = (p % i) && is_prime<(i > 2 ? p : 0), i - 1>::prim };\n};\ntemplate <> struct is_prime<0, 0> { enum { prim = 1 }; };\ntemplate <> struct is_prime<0, 1> { enum { prim = 1 }; };\n\ntemplate <int i> struct Prime_print {\n    Prime_print<i - 1> a;\n    enum { prim = is_prime<i, i - 1>::prim };\n    void f() { D<i> d = prim; } // Fails with diagnostic naming D<i> when i is prime\n};\ntemplate <> struct Prime_print<2> { enum { prim = 1 }; };"
+    },
+    "heading": "From Type-Safe Containers to an Accidental Functional Computer",
+    "paragraphs": [
+      "C++ templates were introduced to solve a practical software-engineering problem: writing type-safe generic containers and algorithms such as `vector<T>` without sacrificing static type checking or runtime efficiency. Templates were expected to operate as structured, compile-time type substitution—never as an independent computational engine.",
+      "That assumption broke at the March 1994 ANSI/ISO C++ standards committee meeting in San Diego, where Erwin Unruh distributed paper ANSI X3J16-94-0075 (ISO WG21-N0462), titled \"Prime number computation.\" Using a MetaWare C++ compiler, Unruh demonstrated a short program intentionally designed to fail compilation: recursive template instantiations tested candidate integers for primality at compile time and forced deliberate type-conversion errors whenever a candidate was prime, causing the compiler's error log itself to print the sequence of prime numbers (2, 3, 5, 7, 11, ...).",
+      "Within a year, Todd L. Veldhuizen formalized practical techniques for compile-time loop unrolling and code specialization in his May 1995 C++ Report article \"Using C++ Template Metaprograms,\" and in 2003 published the technical report \"C++ Templates are Turing Complete,\" proving constructively that C++ template instantiation can simulate an arbitrary Turing machine. Thirty-one years before Doom was built inside TypeScript's type checker (2025), C++ had already become the foundational precedent for compile-time type-system weird machines."
+    ]
+  },
+  "relatedIds": [
+    "java-generics",
+    "ts-doom",
+    "tex-latex",
+    "sql-cte"
+  ],
+  "securityAndHardening": {
+    "heading": "Real-World Impact & Compiler Hardening",
+    "intro": "While C++ template metaprogramming powered legitimate zero-overhead libraries and compile-time demonstrations (including compile-time raytracers), its accidental Turing completeness also means that merely type-checking untrusted C++ source code can exhaust arbitrary CPU time and memory unless strictly bounded.",
+    "mitigations": [
+      {
+        "detail": "ISO C++ Annex B (\"Implementation quantities\") formally acknowledges unbounded template recursion by specifying a recommended minimum supported depth (17 in C++98/03, raised to 1024 in C++11) while permitting conforming implementations to reject programs that exceed finite resource ceilings.",
+        "layer": "SPEC",
+        "name": "Standardized Instantiation-Depth Bounds (ISO C++ Annex B)"
+      },
+      {
+        "detail": "Production compilers enforce hard nesting limits by default—Clang defaults to 1024 and GCC to 900, tunable via `-ftemplate-depth=N`—terminating recursive template instantiation with a fatal error before runaway nesting overflows the compiler's call stack.",
+        "layer": "COMPILER",
+        "name": "Compiler Recursion-Depth Limits (`-ftemplate-depth`)"
+      },
+      {
+        "detail": "Modern C++ (C++11–C++20) shifts intentional compile-time computation from template specialization into an explicit constant-expression evaluator bounded by deterministic step and loop budgets, such as Clang's `-fconstexpr-steps` (default 1,048,576) and GCC's `-fconstexpr-ops-limit` (default 33,554,432) and `-fconstexpr-loop-limit` (default 262,144).",
+        "layer": "COMPILER",
+        "name": "Structured `constexpr` / `consteval` with Operation Ceilings"
+      },
+      {
+        "detail": "Because branching recursion and nested type-name expansion can exhaust gigabytes of compiler heap well below a linear depth cap, online compilers, competitive-programming judges, and CI build runners wrap compiler invocations in unprivileged sandboxes with strict OS memory (`cgroups`/RLIMIT) and wall-clock CPU quotas.",
+        "layer": "SANDBOX",
+        "name": "Process Isolation with Memory & CPU Quotas"
+      }
+    ],
+    "realWorldImpact": [
+      "1994 San Diego ISO/ANSI Demonstration (ANSI X3J16-94-0075 / ISO WG21-N0462): Erwin Unruh demonstrated on a MetaWare C++ compiler that recursive template instantiation and deliberate `void*` conversion diagnostics could compute and print prime numbers purely at compile time.",
+      "1995–2003 Metaprogramming & Undecidability Proof (Todd L. Veldhuizen): After popularizing compile-time template metaprograms in C++ Report (May 1995), Veldhuizen proved in his 2003 technical report (\"C++ Templates are Turing Complete\") that template instantiation simulates arbitrary Turing machines, reducing C++ compilation termination to the Halting Problem.",
+      "Compile-Time DoS Surface & Type-System Descendants: Compact source files with branching or exponential type instantiation can exhaust compiler memory and CPU in shared build pipelines and online compiler services, motivating hard resource caps—and foreshadowing later Turing-complete type systems in Java generics (2016) and TypeScript (2025)."
+    ]
+  },
+  "subtitle": "How C++ generics accidentally turned static type checking into an undecidable, pure-functional compile-time computer—and how modern compilers bound the machine."
+}

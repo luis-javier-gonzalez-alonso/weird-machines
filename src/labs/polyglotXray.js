@@ -64,7 +64,27 @@ const POLY_PATHS = {
   zip: [6, 4],
 };
 
-export function initPolyglotXrayLab() {
+export function mountPolyglotXrayLab(container) {
+  container.innerHTML = `
+    <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px;">
+      <div style="display:flex; flex-wrap:wrap; gap:6px;" data-poly="modes">
+        <button class="btn btn-sm btn-primary" data-mode="all">Overview (All 3)</button>
+        <button class="btn btn-sm" data-mode="png">PNG Parser</button>
+        <button class="btn btn-sm" data-mode="pdf">PDF Parser</button>
+        <button class="btn btn-sm" data-mode="zip">ZIP Parser</button>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button data-poly="step" class="btn btn-sm">Step Read-Head →</button>
+        <button data-poly="reset" class="btn btn-sm">Reset</button>
+      </div>
+    </div>
+    <div class="lab-split">
+      <div class="poly-stack" data-poly="stack"></div>
+      <div class="card" style="padding:16px; background:var(--bg-subtle); box-shadow:none;" data-poly="inspector"></div>
+    </div>
+  `;
+
+  const q = (k) => container.querySelector(`[data-poly="${k}"]`);
   let polyMode = 'all';
   let polySelected = 0;
   let polyStepIdx = -1;
@@ -72,8 +92,9 @@ export function initPolyglotXrayLab() {
   function render() {
     const path = POLY_PATHS[polyMode];
     const head = polyStepIdx >= 0 ? path[polyStepIdx] : -1;
+    const stack = q('stack');
 
-    document.getElementById('polyStack').innerHTML = POLY_BLOCKS.map((b, i) => `
+    stack.innerHTML = POLY_BLOCKS.map((b, i) => `
       <div class="poly-block ${polyMode !== 'all' ? 'st-' + b[polyMode][0] : ''} ${i === polySelected ? 'selected' : ''} ${i === head ? 'head' : ''}" data-i="${i}">
         <div>
           <div style="font-weight:700;">${i === head ? '▶ ' : ''}${b.name}</div>
@@ -82,7 +103,7 @@ export function initPolyglotXrayLab() {
         <span class="pill" style="background:var(--bg-subtle); border-color:var(--border);">${polyMode === 'all' ? b.range : b[polyMode][0].toUpperCase()}</span>
       </div>`).join('');
 
-    document.querySelectorAll('#polyStack .poly-block').forEach((el) => {
+    stack.querySelectorAll('.poly-block').forEach((el) => {
       el.addEventListener('click', () => {
         polySelected = +el.dataset.i;
         render();
@@ -90,7 +111,7 @@ export function initPolyglotXrayLab() {
     });
 
     const cur = POLY_BLOCKS[polySelected];
-    document.getElementById('polyInspector').innerHTML = `
+    q('inspector').innerHTML = `
       <div class="section-kicker" style="margin-bottom:2px;">Byte Segment Inspector</div>
       <h4 style="font-size:1rem; font-weight:800; margin-bottom:6px;">${cur.name}</h4>
       <div class="code-block" style="margin:6px 0 12px;">${cur.hex}</div>
@@ -101,28 +122,29 @@ export function initPolyglotXrayLab() {
       </div>`;
   }
 
-  document.querySelectorAll('#polyModes button').forEach((btn) => {
+  q('modes').querySelectorAll('button').forEach((btn) => {
     btn.addEventListener('click', () => {
       polyMode = btn.dataset.mode;
       polyStepIdx = -1;
-      document.querySelectorAll('#polyModes button').forEach((x) => {
+      q('modes').querySelectorAll('button').forEach((x) => {
         x.classList.toggle('btn-primary', x === btn);
       });
       render();
     });
   });
 
-  document.getElementById('polyStepBtn').addEventListener('click', () => {
+  q('step').addEventListener('click', () => {
     const path = POLY_PATHS[polyMode];
     polyStepIdx = (polyStepIdx + 1) % path.length;
     polySelected = path[polyStepIdx];
     render();
   });
 
-  document.getElementById('polyResetStep').addEventListener('click', () => {
+  q('reset').addEventListener('click', () => {
     polyStepIdx = -1;
     render();
   });
 
   render();
+  return () => {};
 }

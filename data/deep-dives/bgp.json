@@ -1,0 +1,377 @@
+{
+  "architecture": {
+    "heading": "BGP Path Selection & Policy Filters as Hardware Primitives",
+    "intro": "Standard BGP-4 (RFC 4271) maintains three conceptual routing tables per router—Adj-RIB-In (received routes), Loc-RIB (single selected best path per prefix), and Adj-RIB-Out (routes exported to each neighbor). Chiesa et al. (2013) showed that these routine path-vector data structures and policy filters map directly onto every building block of digital logic and sequential computation.",
+    "isaTable": {
+      "headers": [
+        "Primitive",
+        "Host Mechanism",
+        "How It Works"
+      ],
+      "rows": [
+        [
+          "Boolean Signal (1 / 0)",
+          "BGP UPDATE (Announce / Withdraw)",
+          "The presence of an active route announcement for a target prefix on a peering link encodes logical 1; its absence (or an explicit BGP WITHDRAW message) encodes logical 0."
+        ],
+        [
+          "Inverter (NOT Gate)",
+          "LOCAL_PREF + Export Filter",
+          "A router ranks an input route IN above a constant fallback route SRC via higher LOCAL_PREF, but filters IN from Adj-RIB-Out toward OUT—advertising a route to OUT if and only if IN is absent."
+        ],
+        [
+          "Disjunction (OR / NOR Gate)",
+          "Multi-Peer Adj-RIB-In Selection",
+          "A router accepts routes from multiple inputs (IN_1, IN_2) and exports whichever best path enters Loc-RIB to OUT (OR); cascading OR into a NOT stage yields universal NOR and NAND gates."
+        ],
+        [
+          "Memory Cell (SR Latch / Flip-Flop)",
+          "Cross-Coupled RIBs (DISAGREE Gadget)",
+          "Cross-coupling two inverting routing gadgets yields two stable BGP equilibria, storing 1 bit of persistent state inside router Loc-RIBs and toggling state via Set/Reset route pulses."
+        ],
+        [
+          "Clock / Oscillator",
+          "Cyclic Feedback Loop (Bad Gadget)",
+          "Wiring an odd number of inverting router policies into a ring forms a Dispute Wheel whose endless sequence of route announcements and withdrawals drives a distributed asynchronous clock."
+        ],
+        [
+          "Interconnect & Loop Guard",
+          "eBGP Sessions & AS_PATH Attribute",
+          "Point-to-point eBGP sessions act as signal wires between gate routers, while AS_PATH loop detection prevents a single route from looping through one ASN without blocking multi-AS policy feedback cycles."
+        ]
+      ]
+    }
+  },
+  "id": "bgp",
+  "kicker": "Deep-Dive Chapter · Protocols & Compilers",
+  "lab": {
+    "description": "Step through how standard eBGP LOCAL_PREF rankings and export filters execute a single-router NOT gate and a 3-router Bad Gadget oscillator—then switch to Gao–Rexford valley-free policy hardening to see how hierarchical commercial constraints eliminate the unintended state machine.",
+    "stepperConfig": {
+      "modeLabel": "Policy Discipline",
+      "modes": [
+        {
+          "id": "baseline",
+          "label": "Unrestricted BGP Policies (Baseline)"
+        },
+        {
+          "id": "hardened",
+          "label": "Gao–Rexford Valley-Free Hardening"
+        }
+      ],
+      "presets": [
+        {
+          "id": "not-gate-inversion",
+          "name": "BGP NOT Gate (Single-Path Inversion)",
+          "steps": [
+            {
+              "detail": "Router R_NOT learns the constant fallback prefix 198.51.100.0/24 from source SRC with LOCAL_PREF 100. Because input IN is silent (0), SRC becomes the best path in Loc-RIB and is exported to OUT.",
+              "kind": "read",
+              "op": "INIT: Fallback SRC -> Loc-RIB (IN = 0)",
+              "state": [
+                {
+                  "note": "No route announced on input link IN",
+                  "slot": "Wire IN",
+                  "value": "0 (No Route)"
+                },
+                {
+                  "note": "Fallback route active at baseline preference",
+                  "slot": "R_NOT Loc-RIB",
+                  "value": "SRC (LP=100)"
+                },
+                {
+                  "note": "Export policy permits SRC; output signal is HIGH",
+                  "slot": "Wire OUT",
+                  "value": "1 (Announced)"
+                }
+              ]
+            },
+            {
+              "detail": "Upstream router IN sends a BGP UPDATE advertising 198.51.100.0/24. R_NOT stores the candidate route in Adj-RIB-In and tags it with LOCAL_PREF 200 via its import policy.",
+              "kind": "read",
+              "op": "RECV UPDATE: IN Announces Prefix (IN = 1)",
+              "state": [
+                {
+                  "note": "Input wire transitions from LOW to HIGH",
+                  "slot": "Wire IN",
+                  "value": "1 (Announced)"
+                },
+                {
+                  "note": "Both candidate paths now visible to decision process",
+                  "slot": "Adj-RIB-In",
+                  "value": "{SRC:100, IN:200}"
+                },
+                {
+                  "note": "Previous export remains active until Loc-RIB recalculates",
+                  "slot": "Wire OUT",
+                  "value": "1 (Pending)"
+                }
+              ]
+            },
+            {
+              "detail": "The RFC 4271 best-path decision process compares LOCAL_PREF (200 > 100) and installs IN into Loc-RIB, evicting fallback route SRC from the single best-path slot.",
+              "hardenedAbort": "Blocked by Gao–Rexford Prefer-Customer rule (and Batfish policy verification): R_NOT may not assign a higher LOCAL_PREF to a non-exportable peer/provider route (IN) over an exportable customer/fallback route (SRC), preventing preference-driven logical inversion.",
+              "kind": "compute",
+              "op": "DECISION: LOCAL_PREF 200 Evicts SRC",
+              "state": [
+                {
+                  "note": "Input remains asserted",
+                  "slot": "Wire IN",
+                  "value": "1 (Announced)"
+                },
+                {
+                  "note": "Single best-path slot overwritten by IN",
+                  "slot": "R_NOT Loc-RIB",
+                  "value": "IN (LP=200)"
+                },
+                {
+                  "note": "SRC is no longer eligible for export because it left Loc-RIB",
+                  "slot": "Evicted Path",
+                  "value": "SRC (Suppressed)"
+                }
+              ]
+            },
+            {
+              "detail": "R_NOT evaluates its Adj-RIB-Out export filter toward neighbor OUT. The filter matches the active Loc-RIB route IN and denies export.",
+              "kind": "control",
+              "op": "FILTER: Adj-RIB-Out Denies IN -> OUT",
+              "state": [
+                {
+                  "note": "Active best path is blocked from egress to OUT",
+                  "slot": "Export Filter",
+                  "value": "DENY match IN"
+                },
+                {
+                  "note": "No permitted route exists in Loc-RIB for neighbor OUT",
+                  "slot": "Adj-RIB-Out(OUT)",
+                  "value": "EMPTY"
+                },
+                {
+                  "note": "Router prepares BGP WITHDRAW message for OUT",
+                  "slot": "Pending Action",
+                  "value": "WITHDRAW 198.51.100.0/24"
+                }
+              ]
+            },
+            {
+              "detail": "R_NOT transmits a BGP WITHDRAW to OUT, transitioning Wire OUT from 1 to 0. The router has computed OUT = NOT(IN) purely via standard path selection and export filtering.",
+              "kind": "write",
+              "op": "SEND WITHDRAW: Output Inverted (OUT = 0)",
+              "state": [
+                {
+                  "note": "Logical input remains HIGH",
+                  "slot": "Wire IN",
+                  "value": "1 (Announced)"
+                },
+                {
+                  "note": "Best path held internally but hidden from OUT",
+                  "slot": "R_NOT Loc-RIB",
+                  "value": "IN (LP=200)"
+                },
+                {
+                  "note": "Logical output inverted: OUT = NOT(IN) = 0",
+                  "slot": "Wire OUT",
+                  "value": "0 (Withdrawn)"
+                }
+              ]
+            }
+          ],
+          "summary": "Demonstrates how BGP single-best-path eviction combined with selective export filtering turns one router into a Boolean inverter (OUT = NOT IN)."
+        },
+        {
+          "id": "bad-gadget-clock",
+          "name": "3-Router Dispute Wheel (Clock Oscillator)",
+          "steps": [
+            {
+              "detail": "Autonomous Systems AS1, AS2, and AS3 each begin with direct 1-hop routes to destination D ([1,D], [2,D], [3,D]) at LOCAL_PREF 100. Each AS is configured to prefer a 2-hop path through its counterclockwise neighbor at LOCAL_PREF 200 while rejecting 3-hop paths.",
+              "kind": "read",
+              "op": "INIT: Direct 1-Hop Routes Installed",
+              "state": [
+                {
+                  "note": "Direct path active at LP=100; prefers [1,3,D]",
+                  "slot": "AS1 Loc-RIB",
+                  "value": "[1, D] (LP=100)"
+                },
+                {
+                  "note": "Direct path active at LP=100; prefers [2,1,D]",
+                  "slot": "AS2 Loc-RIB",
+                  "value": "[2, D] (LP=100)"
+                },
+                {
+                  "note": "Direct path active at LP=100; prefers [3,2,D]",
+                  "slot": "AS3 Loc-RIB",
+                  "value": "[3, D] (LP=100)"
+                }
+              ]
+            },
+            {
+              "detail": "AS1 receives [3,D] from AS3 and switches its Loc-RIB to the preferred 2-hop route [1,3,D] (LP=200), sending an UPDATE advertising [1,3,D] to AS2. Because AS2 rejects 3-hop paths, AS2 remains on [2,D].",
+              "hardenedAbort": "Blocked by Gao–Rexford Valley-Free & Acyclic Hierarchy rules: transit announcements across peer-to-peer edges and cyclic preference inversions (Dispute Wheels) are prohibited, keeping AS1, AS2, and AS3 permanently converged on direct routes [1,D], [2,D], and [3,D].",
+              "kind": "compute",
+              "op": "TICK 1: AS1 Switches to [1,3,D]",
+              "state": [
+                {
+                  "note": "Switched to preferred 2-hop neighbor path",
+                  "slot": "AS1 Loc-RIB",
+                  "value": "[1, 3, D] (LP=200)"
+                },
+                {
+                  "note": "Rejects [2,1,3,D]; retains direct route [2,D]",
+                  "slot": "AS2 Loc-RIB",
+                  "value": "[2, D] (LP=100)"
+                },
+                {
+                  "note": "Still advertising [3,D] prior to processing AS2's update",
+                  "slot": "AS3 Loc-RIB",
+                  "value": "[3, D] (LP=100)"
+                }
+              ]
+            },
+            {
+              "detail": "AS3 receives [2,D] from AS2, switches to its preferred 2-hop route [3,2,D] (LP=200), and sends an UPDATE to AS1 replacing [3,D] with [3,2,D].",
+              "kind": "write",
+              "op": "TICK 2: AS3 Switches to [3,2,D]",
+              "state": [
+                {
+                  "note": "Route [1,3,D] is about to be invalidated by AS3's update",
+                  "slot": "AS1 Loc-RIB",
+                  "value": "[1, 3, D] (Stale)"
+                },
+                {
+                  "note": "Continues advertising [2,D] to AS3",
+                  "slot": "AS2 Loc-RIB",
+                  "value": "[2, D] (LP=100)"
+                },
+                {
+                  "note": "Switched to 2-hop path; [3,D] implicitly withdrawn from AS1",
+                  "slot": "AS3 Loc-RIB",
+                  "value": "[3, 2, D] (LP=200)"
+                }
+              ]
+            },
+            {
+              "detail": "AS1 rejects the 3-hop path [1,3,2,D] and falls back to its direct route [1,D] (LP=100), advertising [1,D] to AS2.",
+              "kind": "control",
+              "op": "TICK 3: AS1 Falls Back to [1,D]",
+              "state": [
+                {
+                  "note": "Reverted to direct route; announces [1,D] to AS2",
+                  "slot": "AS1 Loc-RIB",
+                  "value": "[1, D] (LP=100)"
+                },
+                {
+                  "note": "Receives newly announced [1,D] from AS1",
+                  "slot": "AS2 Loc-RIB",
+                  "value": "[2, D] (Pending)"
+                },
+                {
+                  "note": "Still using [3,2,D] while AS2 transitions",
+                  "slot": "AS3 Loc-RIB",
+                  "value": "[3, 2, D] (LP=200)"
+                }
+              ]
+            },
+            {
+              "detail": "AS2 switches to its preferred 2-hop path [2,1,D] (LP=200), implicitly withdrawing [2,D] from AS3. AS3 must fall back to [3,D], returning the ring to a symmetric mirror of Tick 1 and sustaining an indefinite clock oscillation.",
+              "kind": "control",
+              "op": "TICK 4: AS2 Switches -> Cycle Repeats",
+              "state": [
+                {
+                  "note": "Ready to switch back to [1,3,D] once AS3 reverts to [3,D]",
+                  "slot": "AS1 Loc-RIB",
+                  "value": "[1, D] (LP=100)"
+                },
+                {
+                  "note": "Switched to [2,1,D]; withdraws [2,D] from AS3",
+                  "slot": "AS2 Loc-RIB",
+                  "value": "[2, 1, D] (LP=200)"
+                },
+                {
+                  "note": "Loses [3,2,D] and reverts to [3,D], restarting the oscillator",
+                  "slot": "AS3 Loc-RIB",
+                  "value": "[3, D] (Cycle)"
+                }
+              ]
+            }
+          ],
+          "summary": "Traces Griffin, Shepherd & Wilfong's classic 3-AS Bad Gadget (Dispute Wheel), showing how mutually cyclic local preferences generate a perpetual asynchronous clock signal."
+        }
+      ]
+    },
+    "title": "BGP Routing Logic Gate & Oscillation Stepper",
+    "type": "stepper"
+  },
+  "mechanics": {
+    "heading": "From Combinational Gates to Sequential Circuits & Turing Equivalence",
+    "subsections": [
+      {
+        "body": "Because BGP routers select at most one best path per destination prefix into Loc-RIB and only ever advertise that winning path through per-neighbor export filters, a single router can invert a Boolean signal. Give router R_NOT a constant fallback route from source SRC at LOCAL_PREF 100 and an input peering link IN at LOCAL_PREF 200, then configure its Adj-RIB-Out filter toward OUT to permit SRC while denying IN. Whenever IN is absent (0), R_NOT picks SRC and announces it to OUT (1); whenever IN is announced (1), IN wins Loc-RIB and is blocked on export, forcing a WITHDRAW to OUT (0). An OR gate is even simpler: a router accepts routes from IN_1 and IN_2 and permits exporting both to OUT, so OUT receives a route if and only if at least one input is active. By De Morgan's laws, cascading OR and NOT yields universal NOR and NAND gates, giving standard eBGP full combinational logic power without relying on MED or vendor-specific extensions.",
+        "code": "NOT Gate (R_NOT):                  OR Gate (R_OR):\n  SRC (LP=100, export OK) ──┐        IN_1 (export OK) ──┐\n                            ├──► OUT                    ├──► OUT\n  IN  (LP=200, export NO) ──┘        IN_2 (export OK) ──┘\n\nTruth Table (NOT):                 Truth Table (OR):\n  IN=0 => Loc-RIB=SRC => OUT=1       IN_1=0, IN_2=0 => OUT=0\n  IN=1 => Loc-RIB=IN  => OUT=0       Any IN_k=1     => OUT=1",
+        "title": "Combinational Logic Gates via LOCAL_PREF & Export Filtering"
+      },
+      {
+        "body": "Digital computers require state and timing in addition to combinational gates, and BGP provides both through feedback topologies. Connecting an odd number of inverting routing gadgets in a cycle creates a ring oscillator—structurally equivalent to the 3-node Bad Gadget (Dispute Wheel) analyzed by Griffin, Shepherd, and Wilfong. Because no global route assignment satisfies all local preferences simultaneously, routers endlessly trade BGP UPDATE announcements and withdrawals, producing a periodic distributed clock driven by asynchronous message propagation. Conversely, cross-coupling two NOR (or NOT+OR) routing gadgets creates a bistable SR latch—mirroring Griffin and Wilfong's DISAGREE gadget, which admits two distinct stable routing equilibria. One stable equilibrium stores logical 1 in the participating routers' Loc-RIBs and the other stores logical 0, with Set and Reset route pulses switching the latched bit and clock gating assembling edge-triggered flip-flops.",
+        "code": "Bistable Memory (SR Latch / DISAGREE)     Ring Oscillator (Clock / Bad Gadget)\n  SET ──► [NOR_A] ──┬──► Q                  ┌─► [NOT_1] ──► [NOT_2] ──┐\n             ▲      │                       │                         ▼\n             │   ┌──┘                       └───────── [NOT_3] ◄──────┘\n             └───┼──┐\n                 ▼  │                     Odd inversion cycle has NO stable\n  RST ──► [NOR_B] ──┴──► Q_bar            routing state => perpetual clock ticks",
+        "title": "Clocks, Flip-Flops, and Asynchronous Sequential State"
+      },
+      {
+        "body": "Interconnecting combinational gates, clock oscillators, and flip-flop memory cells turns a BGP network into an arbitrary sequential digital circuit. Chiesa et al. (ICNP 2013) proved that this construction simulates Turing-machine computation under asynchronous BGP message delivery, revealing a stark boundary for network verification. On any fixed, finite topology of N routers, the number of flip-flop cells is bounded by the topology size, so the network implements a finite-tape Turing machine—which already suffices to prove PSPACE-hardness for deciding fundamental operational questions such as whether a configuration can diverge or reach a forbidden routing state. When topology size scales without a fixed bound (modeling arbitrarily large interconnected autonomous systems), unrestricted BGP policies achieve full Turing-machine equivalence, rendering general convergence and policy-safety verification undecidable. From a LangSec perspective, this demonstrates how individually benign, finite local configuration policies compose across an asynchronous protocol into an intractable global weird machine.",
+        "code": "Computational Hierarchy of BGP Policy Configurations:\n  Valley-Free (Gao–Rexford)   => Acyclic, Guaranteed Convergence (No Weird Machine)\n  Unrestricted (Finite Graph) => Sequential Circuits / Finite-Tape TM (PSPACE-Hard)\n  Unrestricted (Unbounded)    => Universal Logic Circuits / Turing-Complete (Undecidable)",
+        "title": "Turing Equivalence, Bounded Memory, and Convergence Complexity"
+      }
+    ]
+  },
+  "originStory": {
+    "callout": {
+      "body": "BGP was designed so each Autonomous System could independently rank candidate paths and hide routes from selected neighbors. Yet combining single-best-path eviction (Loc-RIB) with per-neighbor export denial creates logical negation (NOT): an arriving route can silently extinguish an exported fallback route, crossing the threshold from passive reachability dissemination into a functionally complete distributed computer.",
+      "title": "The Weird-Machine Threshold"
+    },
+    "codeExample": {
+      "caption": "Conceptual eBGP policy implementing a single-router NOT gate (RFC 4271 primitives)",
+      "code": "! Conceptual BGP NOT-gate router (prefix 198.51.100.0/24)\n! Constant fallback from SRC (LP=100); input signal from IN (LP=200)\n\nimport-policy FROM-SRC:\n  match prefix 198.51.100.0/24 -> set LOCAL_PREF 100; accept\n\nimport-policy FROM-IN:\n  match prefix 198.51.100.0/24 -> set LOCAL_PREF 200; accept\n\nexport-policy TO-OUT:\n  match from-neighbor IN  -> deny   ! Suppress export when IN=1\n  match from-neighbor SRC -> permit ! Advertise fallback when IN=0"
+    },
+    "heading": "How Autonomous Routing Policies Became a Distributed Computer",
+    "paragraphs": [
+      "The Border Gateway Protocol (BGP-4, specified in RFC 4271) is the interdomain routing fabric of the global Internet. Rather than computing shortest paths from a single centralized topology map, BGP lets thousands of independent Autonomous Systems (ASes) exchange path-vector UPDATE messages and enforce private economic policies—choosing which incoming routes to prefer via LOCAL_PREF and which selected routes to advertise onward via import and export filters.",
+      "In the late 1990s, networking theorists discovered that this local autonomy carries an unexpected global cost: when independent ASes choose conflicting preferences, BGP can fail to converge altogether, oscillating indefinitely even without link failures. What looked at first like an anomalous protocol bug turned out to be a manifestation of an expressive, hidden computational substrate embedded in the protocol's state-transition rules.",
+      "At the 21st IEEE International Conference on Network Protocols (ICNP 2013, Best Paper Award), Marco Chiesa, Luca Cittadini, Giuseppe Di Battista, Laurent Vanbever, and Stefano Vissicchio proved just how powerful that substrate is. Using only elementary eBGP path preferences and export filters, they constructed Boolean logic gates (NOT, OR, AND, NAND, NOR), oscillating clocks, and bistable flip-flops—demonstrating that unrestricted BGP configurations under asynchronous message timing can simulate universal logic circuits and Turing machines, and explaining why general BGP convergence and policy safety verification are computationally intractable or undecidable."
+    ]
+  },
+  "relatedIds": [
+    "sendmail",
+    "mod-rewrite",
+    "http-smuggling",
+    "wireworld"
+  ],
+  "securityAndHardening": {
+    "heading": "Operational Implications, Convergence Theory & Hardening",
+    "intro": "BGP's accidental Turing completeness is not merely a theoretical curiosity: it formalizes why uncoordinated routing policies produce persistent oscillations and why verifying global control-plane safety requires restricting policy expressiveness to well-behaved structural subsets.",
+    "mitigations": [
+      {
+        "detail": "Enforce commercial routing discipline—strictly prefer customer routes over peer routes over provider routes, never export peer or provider routes to other peers or providers (valley-free routing), and preserve an acyclic customer-provider graph. Gao and Rexford (IEEE/ACM ToN 2001) proved that these local constraints preclude Dispute Wheels and guarantee global BGP convergence without central coordination.",
+        "layer": "POLICY",
+        "name": "Gao–Rexford Valley-Free Guidelines"
+      },
+      {
+        "detail": "Deploy cryptographically signed Route Origin Authorizations (ROAs) so border routers validate whether an announced IP prefix originates from an authorized Autonomous System, dropping RPKI-Invalid routes before they enter Loc-RIB and bounding unauthorized or spoofed inputs to the routing state machine.",
+        "layer": "CRYPTO",
+        "name": "RPKI Route Origin Validation (RFC 6480 / RFC 6811)"
+      },
+      {
+        "detail": "Analyze router configuration files offline with formal control-plane verifiers such as Batfish (Fogel et al., USENIX NSDI 2015) before pushing policy edits to production, automatically detecting export leaks, preference inversions, routing loops, and divergence conditions across topology states.",
+        "layer": "VERIFIER",
+        "name": "Pre-Deployment Control-Plane Verification (Batfish)"
+      },
+      {
+        "detail": "Apply strict neighbor prefix-list and max-prefix limits alongside RFC 4271 Minimum Route Advertisement Interval (MRAI) timers and conservative route-flap controls to bound the state space, fan-out, and propagation rate of transient BGP UPDATE bursts.",
+        "layer": "PROTOCOL",
+        "name": "Strict Border Filtering & Update Pacing (MRAI)"
+      }
+    ],
+    "realWorldImpact": [
+      "Griffin & Wilfong (ACM SIGCOMM 1999) and Griffin, Shepherd & Wilfong (IEEE/ACM Transactions on Networking, 2002) formalized the Stable Paths Problem (SPP), introducing DISAGREE and BAD GADGET topologies and proving that determining whether an arbitrary BGP policy configuration has a stable routing assignment is NP-complete.",
+      "Chiesa, Cittadini, Di Battista, Vanbever & Vissicchio (IEEE ICNP 2013, Best Paper Award) proved that standard eBGP path selection and filtering simulate Boolean logic gates, clocks, flip-flops, and Turing-machine computation—establishing PSPACE-hardness for finite convergence verification and framing persistent route oscillations as emergent sequential circuits.",
+      "Operational routing instability—including persistent route flapping, accidental route leaks, and cascading BGP UPDATE storms across peering boundaries—has driven industry-wide adoption of Gao–Rexford valley-free peering conventions, RPKI Route Origin Validation (RFC 6811), and automated pre-deployment configuration verifiers such as Batfish (USENIX NSDI 2015)."
+    ]
+  },
+  "subtitle": "How standard eBGP LOCAL_PREF rankings and export filters accidentally assemble Boolean logic gates, clocks, flip-flops, and Turing machines—and why valley-free policy discipline is required to guarantee Internet routing convergence."
+}

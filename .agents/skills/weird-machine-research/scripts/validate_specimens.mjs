@@ -36,14 +36,21 @@ const VALID_BIB_TYPES = new Set([
 
 const VALID_PRIORITIES = new Set(['high', 'medium', 'low']);
 
+const VALID_LAB_KEYS = new Set([
+  'printfVm',
+  'cssRule110',
+  'polyglotXray',
+  'gsubLab',
+  'gameOfLife',
+  'svgFilters',
+]);
+
 const specimens = JSON.parse(fs.readFileSync(specimensPath, 'utf8'));
-const indexHtml = fs.readFileSync(indexPath, 'utf8');
 const categoriesSrc = fs.readFileSync(categoriesPath, 'utf8');
 
 const validCategories = new Set(
   [...categoriesSrc.matchAll(/'([^']+)':\s*\{/g)].map((m) => m[1]),
 );
-const htmlIds = new Set([...indexHtml.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 
 const errors = [];
 const seenIds = new Set();
@@ -83,8 +90,14 @@ for (const s of specimens) {
     errors.push(`${prefix} Incomplete anatomy (memory, logic, clock required)`);
   }
 
-  if (s.labId && !htmlIds.has(s.labId)) {
-    errors.push(`${prefix} labId "${s.labId}" does not match any element in index.html`);
+  if (s.labKey && !VALID_LAB_KEYS.has(s.labKey)) {
+    errors.push(`${prefix} labKey "${s.labKey}" is not registered in src/labs/registry.js`);
+  }
+  if (s.pageUrl) {
+    const resolvedPage = path.resolve(root, s.pageUrl);
+    if (!fs.existsSync(resolvedPage)) {
+      errors.push(`${prefix} pageUrl "${s.pageUrl}" does not exist on disk`);
+    }
   }
 
   if (!Array.isArray(s.bibliography) || s.bibliography.length === 0) {

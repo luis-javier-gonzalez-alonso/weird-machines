@@ -1,0 +1,376 @@
+{
+  "architecture": {
+    "heading": "The DWARF Exception-Unwinding Weird ISA",
+    "intro": "Inside GCC's libgcc runtime (libgcc/unwind-dw2.c), DWARF Call Frame Information (CFI) pairs declarative register-restoration tables with an embedded Reverse Polish Notation (RPN) bytecode interpreter (execute_stack_op). Each classical computational primitive maps directly onto verified DWARF CFI and expression constructs:",
+    "isaTable": {
+      "headers": [
+        "Primitive",
+        "Host Mechanism",
+        "How It Works"
+      ],
+      "rows": [
+        [
+          "Evaluation Stack",
+          "execute_stack_op stack[64] (libgcc/unwind-dw2.c)",
+          "A 64-word RPN operand stack initialized with the current Canonical Frame Address (CFA) and manipulated with stack opcodes such as DW_OP_dup, DW_OP_pick, DW_OP_swap, and DW_OP_drop."
+        ],
+        [
+          "Memory Read",
+          "DW_OP_deref / DW_OP_deref_size",
+          "Pops an address from the top of the evaluation stack, reads a machine word (or specified byte width) from process virtual memory, and pushes the loaded value back onto the stack."
+        ],
+        [
+          "Arithmetic & Logic",
+          "DW_OP_plus, DW_OP_minus, DW_OP_mul, DW_OP_and, DW_OP_xor, DW_OP_eq, DW_OP_lt",
+          "Pops one or two operands from the RPN stack, evaluates integer arithmetic, bitwise logic, or relational predicates, and pushes the computed result back onto the stack."
+        ],
+        [
+          "Control Flow & Loops",
+          "DW_OP_skip / DW_OP_bra",
+          "Adds a signed 16-bit byte offset to the bytecode cursor op_ptr unconditionally (DW_OP_skip) or when the popped top-of-stack predicate is non-zero (DW_OP_bra), supporting arbitrary branching and loops."
+        ],
+        [
+          "Register Assignment",
+          "DW_CFA_val_expression / DW_CFA_expression",
+          "Instructs uw_update_context_1 to evaluate a DWARF expression and commit either the resulting value directly (REG_SAVED_VAL_EXP) or the value loaded from the resulting address (REG_SAVED_EXP) into _Unwind_Context."
+        ],
+        [
+          "Execution Clock",
+          "_Unwind_RaiseException & .eh_frame FDE Traversal",
+          "Raising a C++ exception or initiating a forced unwind drives two-phase traversal across Frame Description Entries (FDEs), executing CFI bytecode on each frame before uw_install_context restores registers."
+        ]
+      ]
+    }
+  },
+  "id": "dwarf",
+  "kicker": "Deep-Dive Chapter · Binaries & Hardware",
+  "lab": {
+    "description": "Step through how libgcc's DWARF unwinder interprets .eh_frame Call Frame Information—comparing routine constant-offset unwinding against Turing-complete DW_CFA_val_expression bytecode—and observe how non-Turing-complete unwind formats (Linux ORC / GNU SFrame) or strict CFI validation eliminate the embedded stack VM.",
+    "stepperConfig": {
+      "modeLabel": "Unwinder Architecture",
+      "modes": [
+        {
+          "id": "baseline",
+          "label": "Baseline: Full DWARF .eh_frame VM (libgcc)"
+        },
+        {
+          "id": "hardened",
+          "label": "Hardened: Non-TC Table / Strict CFI (ORC & SFrame)"
+        }
+      ],
+      "presets": [
+        {
+          "id": "declarative-vs-expression",
+          "name": "Static Offset Unwind vs. DW_CFA_val_expression",
+          "steps": [
+            {
+              "detail": "A C++ exception enters _Unwind_RaiseException; the runtime binary-searches .eh_frame_hdr to locate the Frame Description Entry (FDE) covering the current program counter.",
+              "kind": "control",
+              "op": "_Unwind_RaiseException -> FDE Lookup",
+              "state": [
+                {
+                  "note": "Instruction pointer triggering frame unwind",
+                  "slot": "PC (RIP)",
+                  "value": "0x401248"
+                },
+                {
+                  "note": "Matched FDE covering [0x401200, 0x401290)",
+                  "slot": ".eh_frame FDE",
+                  "value": "FDE#04 (CIE#0)"
+                },
+                {
+                  "note": "Active phase of Itanium C++ ABI unwinding",
+                  "slot": "Unwind Phase",
+                  "value": "Phase 2 (Cleanup)"
+                }
+              ]
+            },
+            {
+              "detail": "The FDE executes a declarative DW_CFA_def_cfa rule, setting the Canonical Frame Address (CFA) to rsp + 16 with simple fixed-offset arithmetic and no bytecode VM.",
+              "kind": "read",
+              "op": "DW_CFA_def_cfa(rsp, +16)",
+              "state": [
+                {
+                  "note": "Current stack pointer before frame pop",
+                  "slot": "rsp",
+                  "value": "0x7fffffffe100"
+                },
+                {
+                  "note": "Computed Canonical Frame Address (rsp + 16)",
+                  "slot": "CFA",
+                  "value": "0x7fffffffe110"
+                },
+                {
+                  "note": "Flat arithmetic rule; execute_stack_op not invoked",
+                  "slot": "Rule Kind",
+                  "value": "CFA_OFFSET (static)"
+                }
+              ]
+            },
+            {
+              "detail": "A standard DW_CFA_offset rule records that saved rbp resides at CFA - 16 (REG_SAVED_OFFSET), allowing direct memory load without expression evaluation.",
+              "kind": "read",
+              "op": "DW_CFA_offset(rbp, -16)",
+              "state": [
+                {
+                  "note": "Saved caller frame pointer slot on stack",
+                  "slot": "fs.regs[rbp]",
+                  "value": "REG_SAVED_OFFSET(-16)"
+                },
+                {
+                  "note": "Resolved address CFA - 16",
+                  "slot": "Addr(rbp)",
+                  "value": "0x7fffffffe100"
+                },
+                {
+                  "note": "No RPN stack allocation required",
+                  "slot": "VM Invoked",
+                  "value": "false"
+                }
+              ]
+            },
+            {
+              "detail": "The FDE transitions from static offsets to a DW_CFA_val_expression rule for rbx (REG_SAVED_VAL_EXP), dispatching execute_stack_op with stack[0] seeded to the CFA.",
+              "hardenedAbort": "Blocked: Hardened unwind formats (Linux ORC / GNU SFrame) and strict CFI verifiers permit only fixed register-plus-offset rules; DW_CFA_val_expression bytecode is disallowed.",
+              "kind": "compute",
+              "op": "DW_CFA_val_expression(rbx, expr)",
+              "state": [
+                {
+                  "note": "Expression-computed value rule in _Unwind_FrameState",
+                  "slot": "fs.regs[rbx]",
+                  "value": "REG_SAVED_VAL_EXP"
+                },
+                {
+                  "note": "RPN stack initialized with CFA (64-word capacity)",
+                  "slot": "stack[0]",
+                  "value": "0x7fffffffe110"
+                },
+                {
+                  "note": "Bytecode interpreter entered inside libgcc",
+                  "slot": "VM Invoked",
+                  "value": "execute_stack_op()"
+                }
+              ]
+            },
+            {
+              "detail": "execute_stack_op returns its top-of-stack integer result to uw_update_context_1, which writes the computed value directly into _Unwind_Context via _Unwind_SetGRValue for restoration.",
+              "kind": "write",
+              "op": "_Unwind_SetGRValue(context, rbx, val)",
+              "state": [
+                {
+                  "note": "Computed register value staged in unwind context",
+                  "slot": "context.reg[rbx]",
+                  "value": "0x000000000000002a"
+                },
+                {
+                  "note": "Committed when uw_install_context transfers control",
+                  "slot": "Target State",
+                  "value": "Staged for restore"
+                },
+                {
+                  "note": "Zero executable .text instructions were added",
+                  "slot": ".text Delta",
+                  "value": "0 bytes"
+                }
+              ]
+            }
+          ],
+          "summary": "Contrasts declarative CFA-offset restoration rules with a DW_CFA_val_expression rule that dispatches libgcc's RPN stack interpreter during exception unwinding."
+        },
+        {
+          "id": "rpn-deref-and-branch",
+          "name": "RPN Memory Dereference & Conditional Loop (DW_OP_bra)",
+          "steps": [
+            {
+              "detail": "During stack unwinding, the runtime locates the frame's unwind descriptor for the active PC in the sorted unwind index.",
+              "kind": "read",
+              "op": "Lookup Unwind Record (PC)",
+              "state": [
+                {
+                  "note": "Active instruction pointer during unwind",
+                  "slot": "PC (RIP)",
+                  "value": "0x401510"
+                },
+                {
+                  "note": "Current Canonical Frame Address base",
+                  "slot": "CFA",
+                  "value": "0x7fffffffe200"
+                },
+                {
+                  "note": "Unwind metadata lives in SHF_ALLOC read-only segment",
+                  "slot": "Section Flags",
+                  "value": "SHF_ALLOC (RO)"
+                }
+              ]
+            },
+            {
+              "detail": "The unwind rule invokes execute_stack_op on a DWARF expression block, allocating the local 64-word evaluation stack and setting op_ptr to bytecode offset 0.",
+              "hardenedAbort": "Blocked: Non-Turing-complete unwind formats (ORC / SFrame) contain no expression interpreter—only fixed-size CFA, FP, and RA integer offsets—preventing bytecode execution.",
+              "kind": "control",
+              "op": "Enter execute_stack_op(op_ptr, op_end)",
+              "state": [
+                {
+                  "note": "Initial stack element holds current CFA",
+                  "slot": "stack[0]",
+                  "value": "0x7fffffffe200"
+                },
+                {
+                  "note": "Current stack depth (1 of 64 words)",
+                  "slot": "stack_elt",
+                  "value": "1"
+                },
+                {
+                  "note": "Bytecode instruction pointer within .eh_frame",
+                  "slot": "op_ptr",
+                  "value": "+0x00"
+                }
+              ]
+            },
+            {
+              "detail": "DW_OP_constu pushes a constant displacement, DW_OP_plus adds it to CFA, and DW_OP_deref reads a word from process memory back onto the evaluation stack.",
+              "kind": "read",
+              "op": "DW_OP_constu(0x18); DW_OP_plus; DW_OP_deref",
+              "state": [
+                {
+                  "note": "Address CFA + 0x18 dereferenced into value 3",
+                  "slot": "stack[0]",
+                  "value": "0x0000000000000003"
+                },
+                {
+                  "note": "Memory word fetched by read-only VM primitive",
+                  "slot": "Mem[CFA+0x18]",
+                  "value": "3 (counter)"
+                },
+                {
+                  "note": "Bytecode cursor advances past deref opcode",
+                  "slot": "op_ptr",
+                  "value": "+0x04"
+                }
+              ]
+            },
+            {
+              "detail": "DW_OP_lit1 and DW_OP_minus decrement the value, DW_OP_dup copies the predicate, and DW_OP_bra(-6) branches backward because the popped value is non-zero.",
+              "kind": "compute",
+              "op": "DW_OP_lit1; DW_OP_minus; DW_OP_dup; DW_OP_bra(-6)",
+              "state": [
+                {
+                  "note": "Decremented counter retained on RPN stack",
+                  "slot": "stack[0]",
+                  "value": "0x0000000000000002"
+                },
+                {
+                  "note": "Non-zero predicate consumed by DW_OP_bra",
+                  "slot": "Branch Taken",
+                  "value": "true (offset -6)"
+                },
+                {
+                  "note": "Cursor loops backward inside .eh_frame bytecode",
+                  "slot": "op_ptr",
+                  "value": "+0x04 (loop)"
+                }
+              ]
+            },
+            {
+              "detail": "Once the counter reaches zero, DW_OP_bra falls through and execute_stack_op returns the final top-of-stack word to uw_update_context_1 without touching .text.",
+              "kind": "write",
+              "op": "Exit execute_stack_op -> _Unwind_Context",
+              "state": [
+                {
+                  "note": "Loop terminates when predicate evaluates to 0",
+                  "slot": "Branch Taken",
+                  "value": "false (halt)"
+                },
+                {
+                  "note": "Final RPN value returned to register rule handler",
+                  "slot": "Return Value",
+                  "value": "0x0000000000000000"
+                },
+                {
+                  "note": "Turing-complete control flow ran inside metadata",
+                  "slot": "Execution Host",
+                  "value": "libgcc unwinder"
+                }
+              ]
+            }
+          ],
+          "summary": "Demonstrates how DWARF expression bytecode performs pointer dereferencing, arithmetic, and backward conditional branching purely inside read-only unwind metadata."
+        }
+      ]
+    },
+    "title": "DWARF CFI & RPN Stack VM Execution Stepper",
+    "type": "stepper"
+  },
+  "mechanics": {
+    "heading": "Step-by-Step Mechanics & Computational Boundaries",
+    "subsections": [
+      {
+        "body": "Under the Itanium C++ ABI adopted by GCC and Clang on ELF platforms, exception unwinding is driven by two read-only metadata sections: .eh_frame (indexed for binary search by .eh_frame_hdr) and .gcc_except_table (the Language-Specific Data Area, or LSDA). Within .eh_frame, Common Information Entries (CIEs) declare shared parameters—alignment factors, return-address register number, and personality routine pointer—while Frame Description Entries (FDEs) bind specific program-counter ranges to sequences of Call Frame Information (CFI) instructions. When _Unwind_RaiseException executes, it runs a two-phase protocol: Phase 1 walks frames upward, consulting each FDE's personality routine and LSDA to locate a matching catch handler without altering registers; Phase 2 re-walks the frames, executing CFI rules to reconstruct register state and transferring control to cleanups and the landing pad via uw_install_context. Because .eh_frame carries the SHF_ALLOC section flag, the dynamic loader maps it into process memory even in fully stripped release binaries where .debug_frame has been removed.",
+        "code": "ELF Loadable Segment (PT_LOAD, PF_R):\n  .eh_frame_hdr  --> binary-search table: (PC_offset -> FDE_offset)\n  .eh_frame      --> CIE (alignment, return reg, personality ptr)\n                     └── FDE [pc_begin .. pc_end]\n                           ├── Static rules: DW_CFA_def_cfa, DW_CFA_offset\n                           └── VM rules:     DW_CFA_def_cfa_expression\n                                             DW_CFA_expression\n                                             DW_CFA_val_expression\n  .gcc_except_table (LSDA) --> landing-pad offsets & type-action tables",
+        "title": "Two-Phase Unwinding & .eh_frame Layout (CIE / FDE / LSDA)"
+      },
+      {
+        "body": "For each unwound frame, libgcc's uw_frame_state_for decodes CFI opcodes from the matching CIE and FDE into a struct _Unwind_FrameState. Common compiler-generated rules set simple enumerations such as REG_SAVED_OFFSET (saved at CFA + constant). However, if the bytecode stream contains DW_CFA_expression or DW_CFA_val_expression, the parser records REG_SAVED_EXP or REG_SAVED_VAL_EXP along with a pointer to an embedded DWARF expression block. When uw_update_context_1 applies that frame state to _Unwind_Context, it dispatches the expression block to execute_stack_op—a self-contained RPN virtual machine with a fixed 64-word operand stack (stack[64]) seeded with the current CFA. Because execute_stack_op implements arithmetic, bitwise operations, pointer dereference (DW_OP_deref), and relative signed 16-bit jumps (DW_OP_skip, DW_OP_bra), any FDE rule can run arbitrary stack-machine computations before committing its output to the unwound register context.",
+        "code": "/* Conceptual dispatch from libgcc/unwind-dw2.c (uw_update_context_1) */\ncase REG_SAVED_VAL_EXP: {\n  const unsigned char *exp = fs->regs.reg[i].loc.exp;\n  _uleb128_t len;\n  _Unwind_Ptr val;\n  exp = read_uleb128 (exp, &len);\n  val = execute_stack_op (exp, exp + len, &orig_context, (_Unwind_Ptr) cfa);\n  _Unwind_SetGRValue (context, i, val);\n  break;\n}",
+        "title": "Inside execute_stack_op: From Declarative CFA Rules to RPN Bytecode"
+      },
+      {
+        "body": "From a Language-Theoretic Security (LangSec) perspective, the DWARF unwinder exemplifies an input-handling architecture whose recognizer vastly exceeds the computational complexity of its legitimate inputs. Standard compilers emit almost exclusively finite, loop-free offset rules to describe stack frames; yet the runtime embeds a Turing-complete RPN interpreter reachable whenever an exception unwinds. Notably, the DWARF expression ISA itself has no direct memory-store opcode (such as a hypothetical DW_OP_store): execute_stack_op is read-only with respect to process memory, bounded by its 64-word local stack. State transitions escape the VM through the host unwinder's side effects—specifically, updating CFA and register values in _Unwind_Context (via DW_CFA_def_cfa_expression, DW_CFA_expression, and DW_CFA_val_expression), chaining rules across multiple unwound frames, and committing the reconstructed register state upon landing-pad installation. Bounding this weird machine therefore requires restricting or replacing the unwind metadata grammar itself rather than merely scanning executable .text segments.",
+        "title": "Computational Power, Storage Boundaries, and LangSec Diagnosis"
+      }
+    ]
+  },
+  "originStory": {
+    "callout": {
+      "body": "Declarative stack-unwinding tables are meant to answer a finite question: at a given instruction pointer, at what stack offset was each register saved? The moment the DWARF specification allowed arbitrary pointer dereferencing (DW_OP_deref) and conditional branching (DW_OP_bra) inside register-restoration expressions, read-only exception metadata crossed the Chomsky-hierarchy boundary into a Turing-complete virtual machine embedded in every C++ runtime.",
+      "title": "The Weird-Machine Threshold"
+    },
+    "codeExample": {
+      "caption": "Conceptual DWARF CFI expression rule (DW_CFA_val_expression) showing how an RPN bytecode sequence computes a restored register value relative to the Canonical Frame Address (CFA) without native .text instructions.",
+      "code": "; Conceptual DWARF CFI rule inside an FDE (.eh_frame)\nDW_CFA_val_expression reg_rbx, expr_len=6 {\n    ; Initial RPN stack: [ CFA ]\n    DW_OP_constu 0x10     ; stack: [ CFA, 0x10 ]\n    DW_OP_plus            ; stack: [ CFA + 0x10 ]\n    DW_OP_deref           ; stack: [ *(CFA + 0x10) ]\n    DW_OP_lit1            ; stack: [ *(CFA + 0x10), 1 ]\n    DW_OP_plus            ; stack: [ *(CFA + 0x10) + 1 ]\n}\n; Result committed to _Unwind_Context[rbx] by uw_update_context_1"
+    },
+    "heading": "Why Zero-Cost C++ Exceptions Embed a Stack Virtual Machine",
+    "paragraphs": [
+      "To avoid runtime overhead on non-throwing execution paths, the Itanium C++ ABI standardized \"zero-cost\" table-driven exception handling. Rather than pushing handler records onto the stack during every function call, compilers emit DWARF Call Frame Information (CFI) into the allocatable (SHF_ALLOC) .eh_frame section alongside Language-Specific Data Area (LSDA) tables in .gcc_except_table. Because the C++ runtime depends on .eh_frame to unwind call frames during exceptions and thread cancellation, this section remains mapped into process memory even after strip discards .debug_frame and symbol tables.",
+      "Most stack frames can be described with simple constant offsets from a Canonical Frame Address (CFA), such as DW_CFA_def_cfa and DW_CFA_offset. However, to accommodate aggressive compiler optimizations, dynamic stack realignments, and irregular calling conventions, the DWARF specification also includes expression-based rules—DW_CFA_def_cfa_expression, DW_CFA_expression, and DW_CFA_val_expression. Evaluating these rules requires libgcc's unwinder (libgcc/unwind-dw2.c) to include execute_stack_op, a general-purpose Reverse Polish Notation (RPN) stack bytecode interpreter equipped with arithmetic, arbitrary memory dereferencing, and conditional branches.",
+      "In their WOOT '11 Best Student Paper, \"Exploiting the Hard-Working DWARF,\" James Oakley and Sergey Bratus (Dartmouth College) demonstrated that this hidden interpreter forms a full Turing-complete weird machine inside ordinary ELF binaries. Using their Katana binary-manipulation toolkit and Dwarfscript assembly language, they showed that custom DWARF CFI bytecode in .eh_frame can execute complex logic and control register restoration during stack unwinding without adding or altering a single executable instruction in .text."
+    ]
+  },
+  "relatedIds": [
+    "elf-ld",
+    "mmu-pagefault",
+    "rop",
+    "srop"
+  ],
+  "securityAndHardening": {
+    "heading": "Real-World Impact & Architectural Defenses",
+    "intro": "Oakley and Bratus's 2011 demonstration became a cornerstone example in Language-Theoretic Security (LangSec), illustrating why complex debugging formats should not double as runtime execution engines—and directly motivating simpler, non-Turing-complete unwinding formats across the Linux kernel and GNU toolchain.",
+    "mitigations": [
+      {
+        "detail": "For stack tracing and profiling, replace interpretive DWARF bytecode with flat, fixed-width offset records (.sframe, GNU Binutils 2.40+) that encode only CFA, frame-pointer, and return-address recovery using integer displacements—eliminating loops, branches, and arbitrary pointer dereferencing by construction.",
+        "layer": "SPEC",
+        "name": "Non-Turing-Complete Unwind Formats (GNU SFrame)"
+      },
+      {
+        "detail": "Analyze compiled object files statically at build time with objtool and emit minimal .orc_unwind / .orc_unwind_ip lookup tables (CONFIG_UNWINDER_ORC, Linux 4.14+), removing any stateful DWARF bytecode interpreter from the kernel's trusted computing base.",
+        "layer": "KERNEL",
+        "name": "Build-Time Stack Verification & ORC Unwinding"
+      },
+      {
+        "detail": "Compile C or exception-free components with -fno-exceptions and -fno-asynchronous-unwind-tables where feasible, and apply static binary auditing over .eh_frame sections to flag or reject unexpected DW_CFA_expression / DW_CFA_val_expression opcodes and backward DW_OP_bra / DW_OP_skip branches.",
+        "layer": "COMPILER",
+        "name": "Minimize Unwind Tables & Statically Validate CFI Opcodes"
+      },
+      {
+        "detail": "Enable hardware shadow stacks so abnormal exception unwinds must reconcile discarded return addresses with the hardware-protected shadow stack pointer (via incssp in libgcc's uw_install_context), constraining arbitrary backward-edge redirection during context installation.",
+        "layer": "HARDWARE",
+        "name": "Hardware Shadow Stacks (Intel CET SHSTK)"
+      }
+    ],
+    "realWorldImpact": [
+      "WOOT '11 Best Student Paper (James Oakley & Sergey Bratus, 2011): \"Exploiting the Hard-Working DWARF\" introduced Dwarfscript and the Katana toolkit, demonstrating code-less computation and register manipulation driven solely by .eh_frame and .gcc_except_table metadata inside stripped ELF binaries.",
+      "Linux Kernel ORC Unwinder (Linux 4.14, 2017): After rejecting in-kernel DWARF unwinding due to interpreter complexity and fragility during Oops handling, Josh Poimboeuf introduced CONFIG_UNWINDER_ORC, pairing build-time objtool validation with flat, non-Turing-complete .orc_unwind tables.",
+      "GNU Binutils SFrame Format (Binutils 2.40, January 2023): Oracle and GNU toolchain developers introduced the Simple Frame (.sframe) section format to support fast, low-complexity user-space stack unwinding for profiling and kernel tracing without running a full DWARF expression VM."
+    ]
+  },
+  "subtitle": "How zero-cost C++ exception unwinding embeds a Turing-complete Reverse Polish Notation stack virtual machine inside read-only .eh_frame metadata—even in fully stripped ELF binaries."
+}

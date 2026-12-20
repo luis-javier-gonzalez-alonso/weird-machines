@@ -1,5 +1,6 @@
 import { CATEGORIES } from '../data/categories.js';
 import { addCustomSpecimen, getSpecimenById, getSpecimens } from '../state/specimensStore.js';
+import { hasLabForSpecimen, mountLabForSpecimen } from '../labs/registry.js';
 import { escapeHtml } from '../utils/html.js';
 import { showToast } from '../utils/toast.js';
 
@@ -12,26 +13,78 @@ const LINK_TYPE_LABELS = {
   article: 'Article ↗',
 };
 
-export function initCatalog({ onLaunchLab, onJumpGuide }) {
+function isWeirdMachine(specimen) {
+  return specimen.power !== 'Zero Weirdness' && specimen.category !== 'Anti-Weird Formats';
+}
+
+export function initCatalog() {
   let activeCategory = 'ALL';
-  let currentModalLabId = null;
+  let activeModalSpecimen = null;
+  let activeLabCleanup = null;
+  let modalLabMountedId = null;
 
   const searchInput = document.getElementById('searchInput');
   const powerFilter = document.getElementById('powerFilter');
   const originFilter = document.getElementById('originFilter');
   const sortSelect = document.getElementById('sortSelect');
   const specimenModal = document.getElementById('specimenModal');
+  const specimenModalBox = specimenModal.querySelector('.modal');
   const addModal = document.getElementById('addModal');
 
+  const modalTabs = document.getElementById('mModalTabs');
+  const overviewPane = document.getElementById('mOverviewPane');
+  const labPane = document.getElementById('mLabPane');
+  const labMount = document.getElementById('mLabMount');
+
+  function teardownModalLab() {
+    if (typeof activeLabCleanup === 'function') {
+      activeLabCleanup();
+    }
+    activeLabCleanup = null;
+    modalLabMountedId = null;
+    if (labMount) labMount.innerHTML = '';
+  }
+
+  function closeSpecimenModal() {
+    teardownModalLab();
+    specimenModal.classList.remove('open');
+    specimenModalBox.classList.remove('modal-wide');
+    activeModalSpecimen = null;
+  }
+
+  async function setModalTab(tabName) {
+    const isLab = tabName === 'lab';
+    overviewPane.style.display = isLab ? 'none' : 'flex';
+    labPane.style.display = isLab ? 'block' : 'none';
+    specimenModalBox.classList.toggle('modal-wide', isLab);
+
+    modalTabs.querySelectorAll('button').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.mtab === tabName);
+    });
+
+    if (isLab && activeModalSpecimen && modalLabMountedId !== activeModalSpecimen.id) {
+      teardownModalLab();
+      labMount.innerHTML = '<div style="padding:18px; color:var(--ink-muted); font-size:0.84rem;">Loading interactive lab…</div>';
+      modalLabMountedId = activeModalSpecimen.id;
+      activeLabCleanup = await mountLabForSpecimen(labMount, activeModalSpecimen, '.');
+    }
+  }
+
+  modalTabs.querySelectorAll('button').forEach((btn) => {
+    btn.addEventListener('click', () => setModalTab(btn.dataset.mtab));
+  });
+
   function renderCategoryPills() {
-    const specimens = getSpecimens();
-    const counts = { ALL: specimens.length };
-    Object.keys(CATEGORIES).forEach((cat) => { counts[cat] = 0; });
-    specimens.forEach((s) => { counts[s.category] = (counts[s.category] || 0) + 1; });
+    const weirdList = getSpecimens().filter(isWeirdMachine);
+    const weirdCats = Object.entries(CATEGORIES).filter(([name]) => name !== 'Anti-Weird Formats');
+
+    const counts = { ALL: weirdList.length };
+    weirdCats.forEach(([cat]) => { counts[cat] = 0; });
+    weirdList.forEach((s) => { counts[s.category] = (counts[s.category] || 0) + 1; });
 
     document.getElementById('catPills').innerHTML =
       `<button class="cat-pill ${activeCategory === 'ALL' ? 'active' : ''}" data-cat="ALL">All <span class="mono">(${counts.ALL})</span></button>` +
-      Object.entries(CATEGORIES).map(([name, meta]) => `
+      weirdCats.map(([name, meta]) => `
         <button class="cat-pill ${activeCategory === name ? 'active' : ''}" data-cat="${escapeHtml(name)}">
           <span class="cat-dot" style="background:${meta.color};"></span>${escapeHtml(name)} <span class="mono">(${counts[name] || 0})</span>
         </button>`).join('');
@@ -44,13 +97,20 @@ export function initCatalog({ onLaunchLab, onJumpGuide }) {
       });
     });
 
-    document.getElementById('statCount').textContent = specimens.length;
-    document.getElementById('navCatCount').textContent = specimens.length;
+    document.getElementById('statCount').textContent = weirdList.length;
+    document.getElementById('navCatCount').textContent = weirdList.length;
+    const ddCount = getSpecimens().filter((s) => Boolean(s.pageUrl)).length;
+    const ddStat = document.getElementById('statDeepDives');
+    if (ddStat) ddStat.textContent = ddCount;
   }
 
-  function openSpecimenModal(id) {
+  function openSpecimenModal(id, initialTab = 'overview') {
     const s = getSpecimenById(id);
     if (!s) return;
+
+    teardownModalLab();
+    activeModalSpecimen = s;
+
     const accent = (CATEGORIES[s.category] || { color: '#4F46E5' }).color;
 
     document.getElementById('mBadges').innerHTML = `
@@ -95,8 +155,10 @@ export function initCatalog({ onLaunchLab, onJumpGuide }) {
     if (s.dedicatedPage) {
       planWrap.style.display = 'block';
       const dp = s.dedicatedPage;
-      const badgeColor = dp.recommended ? '#059669' : '#7A7368';
-      const badgeText = dp.recommended ? `Recommended (${dp.priority} priority)` : 'Catalog Card + Modal';
+      const badgeColor = s.pageUrl ? '#4F46E5' : (dp.recommended ? '#059669' : '#7A7368');
+      const badgeText = s.pageUrl
+        ? 'Dedicated Deep-Dive Live'
+        : (dp.recommended ? `Planned Deep-Dive (${dp.priority} priority)` : 'Catalog Card + Modal');
       const labLine = dp.proposedLab && dp.proposedLab !== 'None'
         ? `<div><strong>Related Lab:</strong> ${escapeHtml(dp.proposedLab)}</div>`
         : '';
@@ -110,12 +172,22 @@ export function initCatalog({ onLaunchLab, onJumpGuide }) {
       planWrap.style.display = 'none';
     }
 
-    currentModalLabId = s.labId || null;
-    const hasGuide = Boolean(s.hasGuide);
-    document.getElementById('mLaunchLab').style.display = currentModalLabId ? 'inline-flex' : 'none';
-    document.getElementById('mJumpGuide').style.display = hasGuide ? 'inline-flex' : 'none';
-    document.getElementById('mActionsWrap').style.display = (currentModalLabId || hasGuide) ? 'flex' : 'none';
+    const hasLab = hasLabForSpecimen(s);
+    modalTabs.style.display = hasLab ? 'flex' : 'none';
+
+    const pageLinkBtn = document.getElementById('mOpenPage');
+    const openLabBtn = document.getElementById('mOpenLabTab');
+    if (s.pageUrl) {
+      pageLinkBtn.href = s.pageUrl;
+      pageLinkBtn.style.display = 'inline-flex';
+    } else {
+      pageLinkBtn.style.display = 'none';
+    }
+    openLabBtn.style.display = hasLab ? 'inline-flex' : 'none';
+    document.getElementById('mActionsWrap').style.display = (s.pageUrl || hasLab) ? 'flex' : 'none';
+
     specimenModal.classList.add('open');
+    setModalTab(hasLab && initialTab === 'lab' ? 'lab' : 'overview');
   }
 
   function renderCatalog() {
@@ -125,6 +197,7 @@ export function initCatalog({ onLaunchLab, onJumpGuide }) {
     const sort = sortSelect.value;
 
     const list = getSpecimens().filter((s) => {
+      if (!isWeirdMachine(s)) return false;
       if (activeCategory !== 'ALL' && s.category !== activeCategory) return false;
       if (pf !== 'ALL' && s.power !== pf) return false;
       if (of !== 'ALL' && s.origin !== of) return false;
@@ -138,7 +211,7 @@ export function initCatalog({ onLaunchLab, onJumpGuide }) {
 
     const grid = document.getElementById('catalogGrid');
     if (!list.length) {
-      grid.innerHTML = '<div class="card" style="padding:28px; grid-column:1/-1; text-align:center; color:var(--ink-muted);">No specimens match your filters.</div>';
+      grid.innerHTML = '<div class="card" style="padding:28px; grid-column:1/-1; text-align:center; color:var(--ink-muted);">No weird machines match your filters.</div>';
       return;
     }
 
@@ -154,6 +227,14 @@ export function initCatalog({ onLaunchLab, onJumpGuide }) {
             </a>`).join('')}</div>`
         : '';
 
+      const actionBadges = [];
+      if (s.pageUrl) {
+        actionBadges.push(`<a class="pill dd-pill" href="${escapeHtml(s.pageUrl)}">📖 Deep Dive →</a>`);
+      }
+      if (hasLabForSpecimen(s)) {
+        actionBadges.push(`<button type="button" class="pill lab-pill" data-open-lab="${escapeHtml(s.id)}">⚡ Lab</button>`);
+      }
+
       return `
         <article class="card card-interactive spec-card" style="--accent:${accent};" data-id="${escapeHtml(s.id)}">
           <div class="spec-meta">
@@ -165,7 +246,10 @@ export function initCatalog({ onLaunchLab, onJumpGuide }) {
           <p class="spec-desc">${escapeHtml(s.summary)}</p>
           ${linksHtml}
           <div class="spec-footer">
-            <span class="pill" style="background:var(--bg-subtle); border-color:var(--border); color:var(--ink-muted);">${escapeHtml(s.power)}</span>
+            <div style="display:flex; flex-wrap:wrap; gap:5px; align-items:center;">
+              <span class="pill" style="background:var(--bg-subtle); border-color:var(--border); color:var(--ink-muted);">${escapeHtml(s.power)}</span>
+              ${actionBadges.join('')}
+            </div>
             <span class="mono" style="font-size:0.8rem;">${bolts}</span>
           </div>
         </article>`;
@@ -173,13 +257,23 @@ export function initCatalog({ onLaunchLab, onJumpGuide }) {
 
     grid.querySelectorAll('.spec-card').forEach((card) => {
       card.addEventListener('click', (e) => {
+        const labBtn = e.target.closest('[data-open-lab]');
+        if (labBtn) {
+          e.stopPropagation();
+          openSpecimenModal(labBtn.dataset.openLab, 'lab');
+          return;
+        }
         if (e.target.closest('a')) return;
-        openSpecimenModal(card.dataset.id);
+        openSpecimenModal(card.dataset.id, 'overview');
       });
     });
   }
 
   function filterByPower(power) {
+    if (power === 'Zero Weirdness') {
+      document.getElementById('defenses').scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
     powerFilter.value = power;
     renderCatalog();
     document.getElementById('catalog').scrollIntoView({ behavior: 'smooth' });
@@ -190,20 +284,11 @@ export function initCatalog({ onLaunchLab, onJumpGuide }) {
     el.addEventListener('change', renderCatalog);
   });
 
-  document.getElementById('btnCloseModal').addEventListener('click', () => specimenModal.classList.remove('open'));
+  document.getElementById('btnCloseModal').addEventListener('click', closeSpecimenModal);
   specimenModal.addEventListener('click', (e) => {
-    if (e.target === specimenModal) specimenModal.classList.remove('open');
+    if (e.target === specimenModal) closeSpecimenModal();
   });
-
-  document.getElementById('mLaunchLab').addEventListener('click', () => {
-    specimenModal.classList.remove('open');
-    if (currentModalLabId) onLaunchLab(currentModalLabId);
-  });
-
-  document.getElementById('mJumpGuide').addEventListener('click', () => {
-    specimenModal.classList.remove('open');
-    onJumpGuide();
-  });
+  document.getElementById('mOpenLabTab').addEventListener('click', () => setModalTab('lab'));
 
   document.getElementById('btnOpenAddModal').addEventListener('click', () => addModal.classList.add('open'));
   document.getElementById('btnCloseAddModal').addEventListener('click', () => addModal.classList.remove('open'));
@@ -213,7 +298,7 @@ export function initCatalog({ onLaunchLab, onJumpGuide }) {
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      specimenModal.classList.remove('open');
+      closeSpecimenModal();
       addModal.classList.remove('open');
     }
   });
@@ -241,7 +326,10 @@ export function initCatalog({ onLaunchLab, onJumpGuide }) {
       },
       useCases: 'User-contributed specimen.',
       defenses: document.getElementById('fDefenses').value.trim(),
-      links: url ? [{ label: 'Reference', url, type: 'repo' }] : [],
+      bibliography: url
+        ? [{ title: 'User Reference', authors: 'Contributor', year, venue: 'Web', url, type: 'article' }]
+        : [],
+      links: url ? [{ label: 'Reference', url, type: 'article' }] : [],
     };
 
     addCustomSpecimen(newSpecimen);

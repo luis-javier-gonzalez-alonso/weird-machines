@@ -1,0 +1,398 @@
+{
+  "architecture": {
+    "heading": "The MINDOP Virtual ISA on the Host Data Plane",
+    "intro": "To formally establish the computational expressiveness of non-control-data corruption, Hu et al. (IEEE S&P 2016) defined MINDOP—a minimal virtual instruction set whose operations map directly onto ordinary C statements and memory pointers already present inside a host binary's legal control-flow graph.",
+    "isaTable": {
+      "headers": [
+        "Primitive",
+        "Host Mechanism",
+        "How It Works"
+      ],
+      "rows": [
+        [
+          "Virtual Registers & Memory",
+          "Heap/stack variables & corrupted pointers",
+          "Ordinary program variables act as virtual memory cells; redirected non-control pointers (*p, *q) designate operand addresses across loop iterations."
+        ],
+        [
+          "Arithmetic & Logic (a op b)",
+          "Data-oriented ALU gadgets (*p op *q)",
+          "Legitimate additions, subtractions, or bitwise statements inside the host program operate on attacker-steered pointer targets without altering code pointers."
+        ],
+        [
+          "Assignment (a = b)",
+          "Direct copy gadgets (*p = *q)",
+          "Standard variable-to-variable or buffer-copy statements transfer values between virtual register slots persisted in memory."
+        ],
+        [
+          "Load / Dereference (a = *b)",
+          "Double-dereference gadgets (*p = **q)",
+          "Existing pointer-chasing code (such as struct field traversals or table lookups) reads through a virtual pointer to fetch data into another slot."
+        ],
+        [
+          "Store / Indirect Write (*a = b)",
+          "Indirect store gadgets (**p = *q)",
+          "Pointer-mediated assignments write computed values into computed destination addresses, enabling dynamic data-structure updates purely in the data plane."
+        ],
+        [
+          "Virtual Control Flow (goto / if-goto)",
+          "Dispatcher loops & selector flags (vpc)",
+          "The application's own request or parser loop acts as the fetch-execute clock; data-dependent flags and input stream offsets steer which gadget branch runs next."
+        ]
+      ]
+    }
+  },
+  "id": "dop",
+  "kicker": "Deep-Dive Chapter · Non-Control-Data Computation",
+  "lab": {
+    "description": "Step through an abstract textbook model of a Data-Oriented Programming (DOP) dispatcher loop executing MINDOP virtual instructions. Toggle between a CFI-only baseline—where every control transfer remains strictly legal—and a hardened Data-Flow Integrity (DFI) / bounds-checked runtime to observe exactly where unintended data-plane state transitions are intercepted.",
+    "stepperConfig": {
+      "modeLabel": "Protection Profile",
+      "modes": [
+        {
+          "id": "baseline",
+          "label": "Baseline (CFI-Only)"
+        },
+        {
+          "id": "hardened",
+          "label": "Hardened (DFI / Bounds-Checked)"
+        }
+      ],
+      "presets": [
+        {
+          "id": "dispatcher-add",
+          "name": "MINDOP Virtual Addition via Dispatcher Loop",
+          "steps": [
+            {
+              "detail": "The application's normal protocol dispatcher reads the next structured request. Every call and return address matches the static Control-Flow Graph (CFG).",
+              "kind": "read",
+              "op": "LOOP_ITER_0: Dispatch Request",
+              "state": [
+                {
+                  "note": "Dispatcher enters standard request loop",
+                  "slot": "CFG / CFI Check",
+                  "value": "VALID (0x401200)"
+                },
+                {
+                  "note": "Initial operand pointer A (value = 14)",
+                  "slot": "ptr_a -> *ptr_a",
+                  "value": "&slot_0 -> 14"
+                },
+                {
+                  "note": "Initial operand pointer B (value = 28)",
+                  "slot": "ptr_b -> *ptr_b",
+                  "value": "&slot_1 -> 28"
+                },
+                {
+                  "note": "Legitimate operation selector flag",
+                  "slot": "op_sel",
+                  "value": "OP_IDLE (0)"
+                }
+              ]
+            },
+            {
+              "detail": "An out-of-bounds write inside an unchecked string helper overwrites adjacent non-control variables (ptr_a, ptr_b, op_sel) on the stack/heap without modifying any return address or function pointer.",
+              "hardenedAbort": "BLOCKED by Spatial Bounds & DFI: Out-of-bounds write from string buffer into non-control pointer slots violates allocation bounds and static reaching-definitions invariants; execution halts before data pointers are rebound.",
+              "kind": "write",
+              "op": "DATA_REBIND: Non-Control Pointer Update",
+              "state": [
+                {
+                  "note": "No code pointer or return address altered",
+                  "slot": "CFG / CFI Check",
+                  "value": "VALID (unchanged)"
+                },
+                {
+                  "note": "Redirected to virtual register V0 (value = 14)",
+                  "slot": "ptr_a -> *ptr_a",
+                  "value": "&vreg_0 -> 14"
+                },
+                {
+                  "note": "Redirected to virtual register V1 (value = 28)",
+                  "slot": "ptr_b -> *ptr_b",
+                  "value": "&vreg_1 -> 28"
+                },
+                {
+                  "note": "Selector steered to arithmetic branch",
+                  "slot": "op_sel",
+                  "value": "OP_ADD (1)"
+                }
+              ]
+            },
+            {
+              "detail": "The host loop evaluates op_sel in a legitimate switch/if statement and enters the arithmetic code path. CFI approves the branch because it is an intended edge in the binary's CFG.",
+              "kind": "control",
+              "op": "DISPATCH: Select Arithmetic Branch",
+              "state": [
+                {
+                  "note": "Branch target is a statically valid switch case",
+                  "slot": "CFG / CFI Check",
+                  "value": "VALID (case OP_ADD)"
+                },
+                {
+                  "note": "Decoded MINDOP virtual opcode",
+                  "slot": "Active Gadget",
+                  "value": "ADD (*dst = *a + *b)"
+                },
+                {
+                  "note": "Destination virtual register slot",
+                  "slot": "ptr_dst",
+                  "value": "&vreg_2"
+                },
+                {
+                  "note": "Previous value before gadget runs",
+                  "slot": "*ptr_dst",
+                  "value": "0"
+                }
+              ]
+            },
+            {
+              "detail": "An ordinary C arithmetic statement (*ptr_dst = *ptr_a + *ptr_b) executes on the rebound pointers, persisting the sum (42) in memory as a MINDOP virtual arithmetic instruction.",
+              "kind": "compute",
+              "op": "GADGET_ADD: *ptr_dst = *ptr_a + *ptr_b",
+              "state": [
+                {
+                  "note": "Straight-line ALU instruction; no indirect jump",
+                  "slot": "CFG / CFI Check",
+                  "value": "VALID (inline)"
+                },
+                {
+                  "note": "Computed virtual sum stored in host memory",
+                  "slot": "vreg_2 (*ptr_dst)",
+                  "value": "42 (14 + 28)"
+                },
+                {
+                  "note": "Operand registers remain intact in memory",
+                  "slot": "vreg_0, vreg_1",
+                  "value": "14, 28"
+                },
+                {
+                  "note": "State persists across loop iterations in RAM",
+                  "slot": "Data-Plane State",
+                  "value": "PERSISTED"
+                }
+              ]
+            },
+            {
+              "detail": "The loop body finishes and returns cleanly to the dispatcher header for the next iteration. One complete virtual-machine instruction executed without violating any control-flow invariant.",
+              "kind": "control",
+              "op": "LOOP_NEXT: Advance Virtual Program Counter",
+              "state": [
+                {
+                  "note": "Loop back-edge matches static CFG",
+                  "slot": "CFG / CFI Check",
+                  "value": "VALID (loop head)"
+                },
+                {
+                  "note": "Abstract virtual instruction counter increments",
+                  "slot": "Virtual PC (vpc)",
+                  "value": "instr_1 -> instr_2"
+                },
+                {
+                  "note": "Result available to subsequent data gadgets",
+                  "slot": "vreg_2",
+                  "value": "42"
+                },
+                {
+                  "note": "CFI observed zero anomalous branches",
+                  "slot": "Security Verdict",
+                  "value": "CFI BYPASSED (data-only)"
+                }
+              ]
+            }
+          ],
+          "summary": "Demonstrates how a legitimate server loop executes a MINDOP arithmetic operation (*dst = *a + *b) purely via rebound non-control pointers while every branch and return stays valid under CFI."
+        },
+        {
+          "id": "conditional-deref",
+          "name": "Indirect Load & Conditional Virtual Branch",
+          "steps": [
+            {
+              "detail": "The dispatcher starts a new cycle with a valid runtime data-flow tag (def_id #12) on its state pointers and an intact control-flow stack.",
+              "kind": "read",
+              "op": "INIT: Authorized Loop State",
+              "state": [
+                {
+                  "note": "Control flow inside legitimate dispatcher loop",
+                  "slot": "CFG / CFI Check",
+                  "value": "VALID (loop head)"
+                },
+                {
+                  "note": "Statically authorized reaching definition ID",
+                  "slot": "DFI Reaching Def",
+                  "value": "def_id #12 (valid)"
+                },
+                {
+                  "note": "Virtual register awaiting dereferenced value",
+                  "slot": "v_flag",
+                  "value": "0"
+                },
+                {
+                  "note": "Selector controlling next virtual step",
+                  "slot": "next_op",
+                  "value": "OP_LOAD (2)"
+                }
+              ]
+            },
+            {
+              "detail": "A benign double-dereference statement (*v_flag = **ptr_tbl) reads through a corrupted non-control pointer, implementing a MINDOP virtual load (a = *b) to pull state into a virtual condition variable.",
+              "hardenedAbort": "BLOCKED by DFI & Memory Tagging (ARM MTE): Runtime reaching-definition check (and pointer allocation tag check) detects that ptr_tbl was last written by an unauthorized definition outside the static data-flow graph.",
+              "kind": "write",
+              "op": "GADGET_LOAD: *v_flag = **ptr_tbl",
+              "state": [
+                {
+                  "note": "Memory load uses only straight-line instructions",
+                  "slot": "CFG / CFI Check",
+                  "value": "VALID (inline)"
+                },
+                {
+                  "note": "Pointer written by unauthorized out-of-bounds site",
+                  "slot": "DFI Reaching Def",
+                  "value": "def_id #99 (VIOLATION)"
+                },
+                {
+                  "note": "Loaded nonzero predicate into virtual flag slot",
+                  "slot": "v_flag (*v_flag)",
+                  "value": "1 (TRUE)"
+                },
+                {
+                  "note": "MINDOP indirect load completed in data plane",
+                  "slot": "Virtual Op",
+                  "value": "LOAD a = *b"
+                }
+              ]
+            },
+            {
+              "detail": "An ordinary conditional assignment inside the host program tests *v_flag and updates the selector variable next_op, realizing a MINDOP conditional branch (if a goto L) purely through data mutation.",
+              "kind": "compute",
+              "op": "GADGET_COND: if (*v_flag) next_op = TARGET",
+              "state": [
+                {
+                  "note": "Standard conditional branch in host CFG",
+                  "slot": "CFG / CFI Check",
+                  "value": "VALID (if-branch)"
+                },
+                {
+                  "note": "Predicate evaluated to true",
+                  "slot": "*v_flag",
+                  "value": "1 (TRUE)"
+                },
+                {
+                  "note": "Virtual PC selector updated conditionally",
+                  "slot": "next_op (vpc)",
+                  "value": "BRANCH_TARGET (3)"
+                },
+                {
+                  "note": "Conditional control simulated in data plane",
+                  "slot": "Virtual Op",
+                  "value": "COND_JMP if a goto L"
+                }
+              ]
+            },
+            {
+              "detail": "The next loop iteration dispatches on next_op, transitioning the virtual machine to the target gadget sequence while every hardware instruction pointer transition obeys full CFI.",
+              "kind": "control",
+              "op": "DISPATCH_LOOP: Execute Selected Virtual Branch",
+              "state": [
+                {
+                  "note": "Every indirect and direct jump obeyed static CFG",
+                  "slot": "CFG / CFI Check",
+                  "value": "VALID (100% legal)"
+                },
+                {
+                  "note": "Virtual machine jumped to target computation",
+                  "slot": "Active Virtual State",
+                  "value": "BRANCH_TARGET (3)"
+                },
+                {
+                  "note": "Turing-complete loop + conditional achieved",
+                  "slot": "Expressiveness",
+                  "value": "MINDOP COMPLETE"
+                },
+                {
+                  "note": "Requires DFI, bounds safety, or MTE to bound",
+                  "slot": "Security Verdict",
+                  "value": "DATA-FLOW CHECK NEEDED"
+                }
+              ]
+            }
+          ],
+          "summary": "Models MINDOP pointer dereference (*v = **p) and conditional selector assignment inside a benign loop, showing why Data-Flow Integrity (DFI) or hardware tagging is required when CFI stays green."
+        }
+      ]
+    },
+    "title": "DOP Dispatcher Loop & MINDOP State Visualizer",
+    "type": "stepper"
+  },
+  "mechanics": {
+    "heading": "Computational Model, Dispatchers, and Boundaries",
+    "subsections": [
+      {
+        "body": "Control-Flow Integrity (CFI), formalized by Abadi et al. (2005), constrains a program's runtime execution so that every indirect branch, virtual call, and function return targets only edges present in a statically computed Control-Flow Graph (CFG). Even under an ideal, maximally precise CFG paired with a shadow stack and non-executable memory (W^X / DEP), CFI monitors only the instruction pointer and control-data edges. In contrast, Data-Oriented Programming never diverts control to an illegal address: every basic block, branch target, and return edge executed during a DOP trace is an authentic path the compiler emitted for legitimate input processing. From a LangSec perspective, the vulnerability arises because the host program's memory-unsafe state space merges untrusted input buffers with internal control variables (pointers, offsets, and branch selectors), allowing input streams to drive unintended compositions of valid program transitions.",
+        "title": "1. Why Control-Flow Integrity Cannot Bound the Data Plane"
+      },
+      {
+        "body": "A DOP weird machine consists of two structural halves harvested from the host binary: data-oriented gadgets and a gadget dispatcher. Unlike Return-Oriented Programming (ROP), where short instruction sequences end in `ret` and pass intermediate values in CPU registers, DOP gadgets are ordinary micro-operations embedded along normal execution paths that communicate across iterations through memory variables. A gadget dispatcher is a benign loop—such as a network protocol command handler, packet parser, or request interpreter—whose condition and branch selectors can be repeatedly steered by input-corrupted non-control variables. By matching host gadgets to the six MINDOP virtual operations (arithmetic/logical, assignment, load, store, unconditional jump, and conditional jump), Hu et al. proved that data-only computation achieves Turing-completeness whenever a program exposes a reachable dispatcher loop and sufficient memory-mediated gadgets.",
+        "code": "/* Abstract MINDOP execution cycle inside a benign host loop */\nwhile (dispatch_active) {\n    /* 1. Fetch: external input or virtual PC updates selector/pointers */\n    selector = next_selector(input_stream, state);\n\n    /* 2. Decode & Execute: legal CFG branches act as MINDOP gadgets */\n    if (selector == G_LOAD)  *v_dst = **v_src;        /* Load:  a = *b   */\n    if (selector == G_ADD)   *v_dst = *v_a + *v_b;    /* Arith: a + b    */\n    if (selector == G_STORE) **v_dst = *v_src;        /* Store: *a = b   */\n    if (selector == G_COND)  if (*v_flag) vpc = tgt;  /* Cond:  if goto  */\n}",
+        "title": "2. MINDOP: Data-Oriented Gadgets and Legitimate Dispatcher Loops"
+      },
+      {
+        "body": "In their IEEE S&P 2016 study, Hu et al. analyzed nine widely deployed C applications and libraries with historical memory-corruption flaws—including ProFTPD, WU-FTPD, nginx, Wireshark, sshd, bitcoind, mcrypt, and musl libc—and found sufficient data-oriented gadgets for expressive computation in eight of the nine codebases. Their canonical end-to-end case study examined ProFTPD (`CVE-2006-5815`, a stack-based buffer overflow in the `sreplace()` string-substitution function patched in ProFTPD 1.3.0a). Rather than overwriting a return address, corrupting non-control local pointers inside the server's legitimate FTP command-processing loop allowed repeated pointer dereferences and arithmetic operations to traverse heap and stack structures completely inside valid CFG paths. The study illustrates a core architectural boundary: DOP does not invent memory corruption on its own; it demonstrates that once spatial or temporal memory safety is violated, restricting control flow alone is insufficient to prevent arbitrary computation.",
+        "title": "3. Real-World Reachability: The ProFTPD (CVE-2006-5815) Case Study and Boundaries"
+      }
+    ]
+  },
+  "originStory": {
+    "callout": {
+      "body": "DOP breaks the long-held assumption that locking down the instruction pointer locks down computation. When memory corruption allows untrusted input to rebind ordinary data pointers inside an existing application loop, the program's own legal control-flow graph becomes the fetch-execute cycle of a Turing-complete virtual machine.",
+      "title": "The Weird-Machine Threshold"
+    },
+    "codeExample": {
+      "caption": "Conceptual C dispatcher pattern illustrating how legal control-flow paths over mutable pointers and selectors expose MINDOP-style operations without altering any code pointer.",
+      "code": "/* Conceptual host loop: every branch is statically legal under CFI */\nstruct Session {\n    int  *src_a;\n    int  *src_b;\n    int  *dst;\n    int   op_flag;\n};\n\nvoid process_requests(struct Session *s, int active) {\n    while (active) {\n        /* Input parsing step (if memory-unsafe, may corrupt s->src_a/b/dst/op_flag) */\n        read_and_parse_frame(s);\n\n        /* Legitimate CFG branches acting as data-oriented gadgets */\n        if (s->op_flag == 1) {\n            *(s->dst) = *(s->src_a) + *(s->src_b); /* MINDOP arithmetic */\n        } else if (s->op_flag == 2) {\n            *(s->dst) = *(s->src_a);               /* MINDOP assignment */\n        }\n    }\n}"
+    },
+    "heading": "From Control-Flow Hijacking to Data-Plane Computation",
+    "paragraphs": [
+      "For decades, binary defense engineering focused overwhelmingly on protecting control data—return addresses, saved frame pointers, and indirect function pointers—from memory corruption. Deployments of non-executable memory (W^X / DEP), Address Space Layout Randomization (ASLR), stack canaries, and Control-Flow Integrity (CFI) progressively closed traditional code-injection and Return-Oriented Programming (ROP) avenues. A widespread belief persisted that if an attacker could no longer hijack the instruction pointer, remaining non-control-data bugs would yield only narrow, application-specific glitches.",
+      "That assumption began to erode in 2005, when Shuo Chen, Jun Xu, Emre C. Sezer, Prachi Gauriar, and Ravishankar K. Iyer demonstrated at USENIX Security (\"Non-Control-Data Attacks Are Realistic Threats\") that overwriting ordinary variables—such as authentication flags, user identifiers, or configuration paths—was sufficient to compromise real network daemons without touching a single code pointer. Still, those early attacks appeared ad hoc and tightly coupled to specific application semantics rather than forming a general computational substrate.",
+      "In 2016, Hong Hu, Shweta Shinde, Sendroiu Adrian, Zheng Leong Chua, Prateek Saxena, and Zhenkai Liang transformed the theoretical landscape at the IEEE Symposium on Security and Privacy with \"Data-Oriented Programming: On the Expressiveness of Non-Control Data Attacks.\" They proved that non-control-data computation is not merely opportunistic—it is Turing-complete. By combining short, benign instruction sequences (\"data-oriented gadgets\") with an application's own request-handling loops (\"gadget dispatchers\"), Data-Oriented Programming (DOP) constructs an expressive weird machine entirely within the data plane while keeping every branch and return strictly compliant with CFI."
+    ]
+  },
+  "relatedIds": [
+    "rop",
+    "srop",
+    "glibc-fsop",
+    "printf-pop"
+  ],
+  "securityAndHardening": {
+    "heading": "Historical Milestones & Defensive Architecture",
+    "intro": "Data-Oriented Programming reshaped systems security research by proving that control-flow defenses alone cannot eliminate unintended computation in memory-unsafe languages. Bounding or eliminating DOP requires enforcing integrity over memory safety and data flows—not just control transfers.",
+    "mitigations": [
+      {
+        "detail": "Adopting memory-safe languages (such as Rust) or complete spatial and temporal bounds enforcement eliminates the out-of-bounds and use-after-free writes that allow input buffers to corrupt adjacent non-control pointers and selector flags in the first place.",
+        "layer": "LANGUAGE",
+        "name": "Memory Safety & Bounds Enforcement"
+      },
+      {
+        "detail": "Introduced by Castro, Costa, and Harris (OSDI 2006), DFI computes a static reaching-definitions data-flow graph and instruments writes and reads at runtime so every memory load verifies that its value originated from an authorized definition, directly catching unauthorized pointer or flag rebinding even under legal control flow.",
+        "layer": "COMPILER",
+        "name": "Data-Flow Integrity (DFI)"
+      },
+      {
+        "detail": "Hardware defenses such as ARM Memory Tagging Extension (MTE) associate allocation tags with pointers and memory granules to detect spatial and temporal violations at low overhead, while hardware capability architectures (such as CHERI) enforce unforgeable spatial bounds and permissions on every pointer dereference.",
+        "layer": "HARDWARE",
+        "name": "Hardware Memory Tagging (ARM MTE) & Capabilities"
+      },
+      {
+        "detail": "Following Language-Theoretic Security (LangSec) design principles, isolating input parsers and string-transformation routines into bounded, stateless recognizers—and separating untrusted buffers from sensitive pointer-bearing state structs—prevents input frames from steering host dispatcher loops into general-purpose computation.",
+        "layer": "SPEC",
+        "name": "Parser Isolation & State-Plane Separation"
+      }
+    ],
+    "realWorldImpact": [
+      "USENIX Security 2005 (Chen et al.): First systematic demonstration that corrupting purely non-control data (authentication state, user IDs, and configuration variables) can compromise production C network servers without hijacking the instruction pointer.",
+      "IEEE S&P 2016 (Hu et al.): Formalized MINDOP and evaluated 9 real-world C applications and libraries (including ProFTPD, WU-FTPD, nginx, Wireshark, sshd, bitcoind, mcrypt, and musl libc), showing expressive data-oriented gadgets in 8 of 9 programs and end-to-end Turing-complete DOP constructions under full CFI—including a case study on ProFTPD CVE-2006-5815 (fixed in ProFTPD 1.3.0a).",
+      "OSDI 2006 (Castro et al.) & Modern Silicon Roadmaps: Motivated Data-Flow Integrity (DFI), fine-grained pointer bounds checking, and hardware-assisted memory safety initiatives such as ARM MTE and CHERI to protect non-control data that CFI cannot guard."
+    ]
+  },
+  "subtitle": "Turing-complete computation synthesized strictly from legitimate application loops and corrupted non-control data, demonstrating why Control-Flow Integrity alone cannot eliminate data-plane weird machines."
+}

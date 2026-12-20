@@ -1,10 +1,10 @@
 # ⚡ The Weird Machines Atlas
 
-An interactive field guide and verified repository of **59 Weird Machines** emerging from file formats, libc functions, fonts, protocols, compilers, CSS stylesheets, video games, and CPU hardware — built with zero external dependencies.
+An interactive field guide and verified repository of **54 Weird Machines** + **5 Zero-Weirdness Defensive Systems** spanning **1970–2026**, featuring **23 standalone deep-dive pages**, embedded interactive labs, and **147 live-verified primary bibliography citations** — built with zero external dependencies.
 
 ## Running Locally
 
-Because the app uses native ES modules and loads `data/specimens.json` over HTTP, serve the directory with any static file server:
+Because the app uses native ES modules and loads JSON datasets over HTTP, serve the repository root with any static file server:
 
 ```bash
 # Python 3
@@ -20,51 +20,63 @@ Then open [http://localhost:8080](http://localhost:8080) in your browser.
 
 ```text
 weird-machines/
-├── index.html                    # Semantic HTML entry point
-├── README.md                     # Project overview & quickstart
-├── CONTRIBUTING.md               # Schema & guidelines for adding specimens
+├── index.html                      # Main Atlas landing page (Hero, Catalog, Timeline, LangSec & Defenses)
+├── README.md                       # Project overview & quickstart
+├── CONTRIBUTING.md                 # Schema & guidelines for adding specimens
 ├── data/
-│   └── specimens.json            # Canonical dataset of 59 curated specimens
+│   ├── specimens.json              # Canonical dataset (54 weird machines + 5 defensive systems, 147 verified citations)
+│   └── deep-dives/
+│       └── <id>.json               # 23 verified deep-dive chapters & interactive trace-stepper configs
+├── pages/
+│   └── <id>.html                   # 23 standalone deep-dive pages for all high-priority weird machines
 ├── guides/
-│   └── printf-weird-machine.md   # Standalone Printf-Oriented Programming guide
+│   └── printf-weird-machine.md     # Markdown reference guide for Printf-Oriented Programming
 ├── styles/
-│   ├── main.css                  # Stylesheet entry point (@import bundle)
-│   ├── tokens.css                # Design tokens, light/dark themes, base resets
-│   ├── layout.css                # Sticky navbar, container, sections, footer
-│   ├── components.css            # Buttons, cards, pills, tables, callouts, modals, toast
-│   ├── sections.css              # Hero, printf guide, catalog, timeline, defenses
-│   └── labs.css                  # Styles for all 4 interactive weird-machine labs
-└── src/
-    ├── main.js                   # Application bootstrap & module wiring
-    ├── state/
-    │   └── specimensStore.js     # Loads specimens.json + localStorage custom specimens
-    ├── data/
-    │   ├── categories.js         # Category accent palette & metadata
-    │   └── mentalModel.js        # Mental model steps & Chomsky spectrum tiers
-    ├── utils/
-    │   ├── theme.js              # Light/dark theme persistence & toggle
-    │   ├── toast.js              # Ephemeral toast notifications
-    │   ├── clipboard.js          # Clipboard copy helper
-    │   └── html.js               # HTML escaping helper
-    ├── components/
-    │   ├── hero.js               # Mental model & Chomsky spectrum controls
-    │   ├── printfGuide.js        # Standalone deep-dive guide modal for printf (%n)
-    │   ├── catalog.js            # Filterable catalog, inspection modal & custom specimen form
-    │   └── timeline.js           # Chronological timeline (1970–2026) & era filters
-    └── labs/
-        ├── index.js              # Lab tab switcher & controller
-        ├── printfVm.js           # Lab 1: printf (%n) VM simulator
-        ├── cssRule110.js         # Lab 2: Pure-CSS Rule 110 gate & 5×4 runner
-        ├── polyglotXray.js       # Lab 3: Polyglot X-Ray (PNG + PDF + ZIP)
-        └── gsubLab.js            # Lab 4: OpenType GSUB (AtlasMon / Fontemon)
+│   ├── main.css                    # Entry stylesheet (@import bundle)
+│   ├── tokens.css                  # Design tokens, light/dark themes, base resets
+│   ├── layout.css                  # Sticky navbar, container, sections, footer
+│   ├── components.css              # Buttons, cards, pills, tables, modals, tabs, bibliography
+│   ├── sections.css                # Hero, catalog, timeline, LangSec & Modern Defense Stack
+│   ├── labs.css                    # Interactive labs & trace-stepper styles
+│   └── deep-dive.css               # Standalone deep-dive chapter layout styles
+├── src/
+│   ├── main.js                     # Homepage bootstrap & module wiring
+│   ├── pages/
+│   │   └── deepDivePage.js         # Shared renderer for pages/<id>.html
+│   ├── state/
+│   │   └── specimensStore.js       # Loads specimens.json + localStorage custom specimens
+│   ├── data/
+│   │   ├── categories.js           # Category accent palette & metadata
+│   │   └── mentalModel.js          # Mental model steps & Chomsky spectrum tiers
+│   ├── utils/
+│   │   ├── theme.js                # Light/dark theme persistence & toggle
+│   │   ├── toast.js                # Ephemeral toast notifications
+│   │   ├── clipboard.js            # Clipboard copy helper
+│   │   └── html.js                 # HTML escaping helper
+│   ├── components/
+│   │   ├── hero.js                 # Mental model & Chomsky spectrum controls
+│   │   ├── catalog.js              # Filterable weird-machine catalog, modal tabs (Overview / Lab) & custom form
+│   │   ├── timeline.js             # Chronological timeline (1970–2026) & era filters
+│   │   └── defenses.js             # Zero-Weirdness reference cards inside the Modern Defense Stack
+│   └── labs/
+│       ├── registry.js             # Lab registry mounting bespoke & stepper labs in modals and deep-dive pages
+│       ├── traceStepper.js         # Reusable step-by-step execution & hardening simulator engine
+│       ├── printfVm.js             # printf (%n) VM simulator
+│       ├── cssRule110.js           # Pure-CSS Rule 110 gate & 5×4 runner
+│       ├── polyglotXray.js         # Polyglot X-Ray (PNG + PDF + ZIP)
+│       ├── gsubLab.js              # OpenType GSUB ligature engine (AtlasMon / Fontemon)
+│       ├── gameOfLifeLab.js        # Interactive Conway's Game of Life canvas (Glider Gun, Eater, Clock)
+│       └── svgFilterLab.js         # Live browser-native SVG <feConvolveMatrix> + <feComponentTransfer> lab
+└── .agents/skills/
+    ├── weird-machine-research/     # Zero-hallucination research, schema & validator
+    ├── weird-machine-bibliography/ # Mandatory primary-source bibliography & live URL checker
+    └── weird-machine-page-authoring/ # Deep-dive chapter schema, page scaffolder & validator
 ```
 
-## Features
+## Validation Commands
 
-- **Mental Model & Chomsky Spectrum**: Visual breakdown of mutable state, logic primitives, and feedback clocks from safe canonical streams to Turing-complete weird machines.
-- **4 Interactive Labs**:
-  1. `printf (%n)` VM Simulator (with glibc `_FORTIFY_SOURCE=2` and MSVC hardening modes)
-  2. Pure-CSS Rule 110 Gate & 5×4 Runner
-  3. Polyglot X-Ray (PNG + PDF + ZIP)
-  4. OpenType `GSUB` Ligature Engine (AtlasMon / Fontemon)
-- **Filterable Catalog, Verified Bibliography & Timeline**: Search and filter 59 specimens across 7 categories, inspect their anatomy, verified primary bibliography, and extended deep-dive guides (such as [`guides/printf-weird-machine.md`](guides/printf-weird-machine.md), accessible directly from the `printf (%n)` specimen card), or add custom specimens locally.
+```bash
+node .agents/skills/weird-machine-research/scripts/validate_specimens.mjs
+node .agents/skills/weird-machine-bibliography/scripts/validate_bibliography.mjs
+node .agents/skills/weird-machine-page-authoring/scripts/validate_deep_dives.mjs
+```

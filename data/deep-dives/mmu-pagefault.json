@@ -1,0 +1,402 @@
+{
+  "architecture": {
+    "heading": "The Instruction-less Weird ISA (movdbz on IA-32)",
+    "intro": "Bangert, Bratus, Shapiro, and Smith map the primitives of a One-Instruction Set Computer (OISC) called movdbz—move, decrement, and branch if zero—directly onto IA-32 hardware exception delivery, paging, and task switching. Because every virtual step begins with an unmapped instruction fetch, computation advances strictly through microarchitectural fault side effects while the retired-instruction counter stays at zero.",
+    "isaTable": {
+      "headers": [
+        "Primitive",
+        "Host Mechanism",
+        "How It Works"
+      ],
+      "rows": [
+        [
+          "Program Counter (PC)",
+          "CR3 (Page Directory Base) & Active TSS Selector",
+          "Each virtual movdbz instruction corresponds to a crafted address-space view (page tables plus IDT mappings). Switching CR3 via a hardware task gate advances the weird machine to the next virtual instruction."
+        ],
+        [
+          "Data / Counter Registers",
+          "Task Stack Pointer (ESP) inside TSS Structures",
+          "Integer counters are encoded as offsets of ESP above an unmapped guard page boundary, scaled by the fixed byte stride pushed by hardware exception frames."
+        ],
+        [
+          "Decrement Operation",
+          "IA-32 #PF (Vector 14) Stack Frame & Error-Code Push",
+          "Fetching an unmapped EIP triggers a Page Fault (#PF); the CPU automatically pushes the exception frame and 32-bit error code onto the stack, decrementing ESP without retiring any instruction."
+        ],
+        [
+          "Zero Test & Conditional Branch",
+          "Contributory Fault Escalation (#PF -> #DF, Vector 8)",
+          "When ESP already sits at the zero-threshold guard boundary, the hardware push during #PF delivery faults again. IA-32 escalates to Double Fault (#DF), routing non-zero states through IDT vector 14 and zero states through IDT vector 8."
+        ],
+        [
+          "Data Movement (mov)",
+          "Split TSS Across a 4 KiB (0x1000) Page Boundary",
+          "Straddling a TSS across two virtual pages mapped to distinct physical frames allows hardware register save/load operations during task switches to read one segment of architectural state from one frame and commit or reload another from a different mapping."
+        ],
+        [
+          "System Clock / Execution Loop",
+          "Self-Sustaining #PF / #DF Cascade (Avoiding Triple Fault)",
+          "Every target TSS initializes EIP to a non-present page so instruction fetch immediately faults again, driving a continuous clock of hardware transitions while carefully keeping #DF delivery valid to prevent a CPU-resetting Triple Fault."
+        ]
+      ]
+    }
+  },
+  "id": "mmu-pagefault",
+  "kicker": "Deep-Dive Chapter · Hardware & MMU Weird Machines",
+  "lab": {
+    "description": "Step through conceptual IA-32 fault-dispatch cycles illustrating how unmapped instruction fetches, hardware exception pushes, split-TSS task switches, and #PF-to-#DF escalation implement movdbz without retiring a single CPU instruction—then switch to x86-64 Long Mode + EPT Integrity to see how modern defenses abort the weird machine.",
+    "stepperConfig": {
+      "modeLabel": "Execution Environment",
+      "modes": [
+        {
+          "id": "baseline",
+          "label": "IA-32 Protected Mode (Unmitigated)"
+        },
+        {
+          "id": "hardened",
+          "label": "x86-64 Long Mode + EPT Integrity"
+        }
+      ],
+      "presets": [
+        {
+          "id": "movdbz-nonzero-pf",
+          "name": "movdbz: Non-Zero Decrement (#PF Path)",
+          "steps": [
+            {
+              "detail": "The processor attempts to fetch the next instruction from EIP = 0x0000F000, whose Page Table Entry (PTE) has Present = 0. Fetch fails before decode or retirement, raising #PF (vector 14) with zero instructions retired.",
+              "kind": "control",
+              "op": "FETCH @ UNMAPPED EIP -> #PF (Vector 14)",
+              "state": [
+                {
+                  "note": "No architectural x86 instruction ever completes",
+                  "slot": "Instructions Retired",
+                  "value": "0"
+                },
+                {
+                  "note": "Points to non-present page (PTE.P = 0)",
+                  "slot": "EIP (Fetch Target)",
+                  "value": "0x0000F000 (Unmapped)"
+                },
+                {
+                  "note": "Encodes counter value N = 3 above 0x20000 guard page",
+                  "slot": "ESP (Counter Cell)",
+                  "value": "0x00020030 (N = 3)"
+                },
+                {
+                  "note": "Active virtual instruction address space",
+                  "slot": "CR3 (Page Directory)",
+                  "value": "PD_STEP_A"
+                }
+              ]
+            },
+            {
+              "detail": "The CPU indexes IDT entry 14 (#PF) and resolves a hardware Task Gate pointing to a crafted GDT TSS descriptor. In IA-32 protected mode, hardware prepares an automatic task switch without invoking software handler instructions.",
+              "hardenedAbort": "x86-64 Long Mode rejects IDT Task Gates (GP fault) and Hypervisor EPT write-protection blocks untrusted IDT/TSS provisioning.",
+              "kind": "read",
+              "op": "IDT[14] LOOKUP -> HARDWARE TASK GATE",
+              "state": [
+                {
+                  "note": "Still zero software instructions executed",
+                  "slot": "Instructions Retired",
+                  "value": "0"
+                },
+                {
+                  "note": "Vector 14 mapped to Task Gate -> TSS_DEC_A",
+                  "slot": "IDT[14] Descriptor",
+                  "value": "Task Gate (TSS_DEC_A)"
+                },
+                {
+                  "note": "Valid mapped stack page allows hardware push",
+                  "slot": "Stack Page [0x20000]",
+                  "value": "Present (RW)"
+                },
+                {
+                  "note": "Hardware exception delivery active",
+                  "slot": "Fault State",
+                  "value": "#PF Delivery In Progress"
+                }
+              ]
+            },
+            {
+              "detail": "Delivering the page fault onto the valid stack automatically pushes the exception frame and 32-bit error code, decrementing ESP by one fixed stride (N = 3 -> N = 2) strictly as a hardware side effect.",
+              "kind": "compute",
+              "op": "HARDWARE FRAME PUSH -> DECREMENT ESP",
+              "state": [
+                {
+                  "note": "Arithmetic decrement performed purely by fault silicon",
+                  "slot": "Instructions Retired",
+                  "value": "0"
+                },
+                {
+                  "note": "Decremented by 16-byte hardware frame + error-code push",
+                  "slot": "ESP (Counter Cell)",
+                  "value": "0x00020020 (N = 2)"
+                },
+                {
+                  "note": "Hardware records non-present fetch fault code",
+                  "slot": "Pushed Error Code",
+                  "value": "0x00000010 (I/D Fetch)"
+                },
+                {
+                  "note": "No secondary fault; remains on non-zero #PF branch",
+                  "slot": "Fault State",
+                  "value": "#PF Push Succeeded"
+                }
+              ]
+            },
+            {
+              "detail": "The hardware task switch saves outgoing registers into the current split TSS (straddling a 4 KiB page boundary) and loads incoming state from TSS_DEC_A, routing the updated counter state across remapped physical frames.",
+              "hardenedAbort": "Hypervisor EPT/HVCI enforces read-only page tables and aligned non-split kernel TSS structures, preventing split-TSS remapping.",
+              "kind": "write",
+              "op": "SPLIT-TSS SAVE & STATE TRANSFER (mov)",
+              "state": [
+                {
+                  "note": "Register transfer occurs inside microcoded task switch",
+                  "slot": "Instructions Retired",
+                  "value": "0"
+                },
+                {
+                  "note": "Lower/upper TSS halves map to distinct physical frames",
+                  "slot": "TSS Page Split",
+                  "value": "Page X [0xFF0..0xFFF] | Page Y [0x000..]"
+                },
+                {
+                  "note": "Updated counter persisted into target physical slot",
+                  "slot": "Saved ESP Slot",
+                  "value": "0x00020020 (N = 2)"
+                },
+                {
+                  "note": "Task switch loads next virtual instruction page directory",
+                  "slot": "CR3 (Next State)",
+                  "value": "PD_STEP_B"
+                }
+              ]
+            },
+            {
+              "detail": "The newly loaded TSS sets EIP to another non-present virtual address under CR3 = PD_STEP_B. The next fetch immediately faults again, clocking the next movdbz step along the non-zero branch.",
+              "kind": "control",
+              "op": "LOAD NEXT CR3 & UNMAPPED EIP (CLOCK TICK)",
+              "state": [
+                {
+                  "note": "Full decrement + move step finished with 0 instructions",
+                  "slot": "Instructions Retired",
+                  "value": "0"
+                },
+                {
+                  "note": "Virtual program counter advanced to non-zero successor",
+                  "slot": "CR3 (Page Directory)",
+                  "value": "PD_STEP_B (Non-Zero Branch)"
+                },
+                {
+                  "note": "Immediately triggers next #PF cycle on fetch",
+                  "slot": "EIP (Fetch Target)",
+                  "value": "0x0000F000 (Unmapped)"
+                },
+                {
+                  "note": "Ready for next movdbz cycle",
+                  "slot": "Counter State",
+                  "value": "N = 2"
+                }
+              ]
+            }
+          ],
+          "summary": "Demonstrates how a non-zero counter encoded in ESP is decremented by hardware #PF frame pushing and routed to the next virtual instruction via a split-TSS task switch with zero retired instructions."
+        },
+        {
+          "id": "movdbz-zero-df",
+          "name": "movdbz: Zero-Threshold Branch (#PF -> #DF)",
+          "steps": [
+            {
+              "detail": "The counter register has reached zero: ESP sits directly at the base of the mapped stack page (0x00020000), immediately above an unmapped guard page (0x0001F000, PTE.P = 0). Instruction fetch at unmapped EIP raises #PF.",
+              "kind": "control",
+              "op": "FETCH @ UNMAPPED EIP (COUNTER N = 0)",
+              "state": [
+                {
+                  "note": "Zero CPU instructions retired",
+                  "slot": "Instructions Retired",
+                  "value": "0"
+                },
+                {
+                  "note": "At exact threshold above non-present guard page",
+                  "slot": "ESP (Counter Cell)",
+                  "value": "0x00020000 (N = 0)"
+                },
+                {
+                  "note": "Guard page below stack has Present = 0",
+                  "slot": "Guard Page [0x1F000]",
+                  "value": "Not Present (Trap Boundary)"
+                },
+                {
+                  "note": "Initial exception raised by instruction fetch",
+                  "slot": "Fault Vector",
+                  "value": "#PF (Vector 14)"
+                }
+              ]
+            },
+            {
+              "detail": "Hardware attempts to push the #PF exception frame below 0x00020000 into the non-present guard page 0x0001F000. This triggers a contributory Page Fault during Page Fault delivery.",
+              "kind": "write",
+              "op": "#PF STACK PUSH HITS GUARD PAGE -> NESTED FAULT",
+              "state": [
+                {
+                  "note": "Zero CPU instructions retired",
+                  "slot": "Instructions Retired",
+                  "value": "0"
+                },
+                {
+                  "note": "Write crosses 4 KiB page boundary into unmapped frame",
+                  "slot": "Target Stack Write",
+                  "value": "0x0001FFF0 (PTE.P = 0)"
+                },
+                {
+                  "note": "IA-32 classifies #PF during #PF delivery as contributory",
+                  "slot": "Exception Combiner",
+                  "value": "#PF + #PF -> Escalate to #DF"
+                },
+                {
+                  "note": "Zero-test evaluated purely by MMU translation silicon",
+                  "slot": "Branch Predicate",
+                  "value": "Counter == 0 (True)"
+                }
+              ]
+            },
+            {
+              "detail": "Instead of completing IDT[14], IA-32 hardware automatically redirects exception dispatch to IDT[8], the Double Fault (#DF) vector. This provides a clean binary branch away from the non-zero path.",
+              "hardenedAbort": "x86-64 Long Mode disables IDT task gates and hypervisor exception-bitmap monitoring traps anomalous #DF cascades as fatal kernel faults.",
+              "kind": "control",
+              "op": "HARDWARE ESCALATION -> #DF (Vector 8)",
+              "state": [
+                {
+                  "note": "Conditional branch taken with zero CMP/JZ instructions",
+                  "slot": "Instructions Retired",
+                  "value": "0"
+                },
+                {
+                  "note": "Vector 8 points to zero-branch Task Gate (TSS_ZERO_TARGET)",
+                  "slot": "IDT[8] Descriptor",
+                  "value": "Task Gate (TSS_ZERO_TARGET)"
+                },
+                {
+                  "note": "Zero-branch TSS uses a valid stack so no Triple Fault occurs",
+                  "slot": "Triple-Fault Guard",
+                  "value": "Avoided (Valid #DF TSS)"
+                },
+                {
+                  "note": "Hardware prepares context swap to zero-branch target",
+                  "slot": "Branch Outcome",
+                  "value": "Zero Branch Selected"
+                }
+              ]
+            },
+            {
+              "detail": "The #DF task gate swaps CR3 to the zero-branch page directory (PD_ZERO_BRANCH) and reloads a fresh TSS state, redirecting the weird program counter to the target virtual instruction without executing a single jump.",
+              "hardenedAbort": "HVCI/EPT read-only descriptor protection and clean kernel #DF panic policy halt execution rather than allowing task-gate CR3 switches.",
+              "kind": "write",
+              "op": "#DF TASK SWITCH -> LOAD ZERO-BRANCH CR3",
+              "state": [
+                {
+                  "note": "Control flow redirected strictly via descriptor hardware",
+                  "slot": "Instructions Retired",
+                  "value": "0"
+                },
+                {
+                  "note": "Page directory switched to zero-branch successor state",
+                  "slot": "CR3 (Page Directory)",
+                  "value": "PD_ZERO_BRANCH"
+                },
+                {
+                  "note": "Incoming TSS points EIP to next unmapped trigger address",
+                  "slot": "EIP (Fetch Target)",
+                  "value": "0x0000F000 (Unmapped)"
+                },
+                {
+                  "note": "Clock continues cleanly into the branched computation",
+                  "slot": "Machine Status",
+                  "value": "Branched (0 Instructions Retired)"
+                }
+              ]
+            }
+          ],
+          "summary": "Demonstrates how attempting to decrement a zero counter faults across a non-present page boundary during #PF delivery, triggering #DF (vector 8) to branch conditionally to a different CR3/TSS target."
+        }
+      ]
+    },
+    "title": "IA-32 Page-Fault & Double-Fault Weird Machine Stepper",
+    "type": "stepper"
+  },
+  "mechanics": {
+    "heading": "Step-by-Step Mechanics & Architectural Boundaries",
+    "subsections": [
+      {
+        "body": "In standard protected-mode operating systems, exception handlers execute software routines that repair a fault and return via IRET. The Page-Fault Weird Machine deliberately prevents the CPU from ever retiring an instruction by ensuring that every active virtual instruction pointer (EIP) addresses a page marked non-present (PTE.P = 0). When the front end attempts to fetch from EIP, the MMU aborts the fetch and raises a Page Fault (#PF, vector 14). Because the IDT entry for #PF is configured to perform hardware exception delivery—and because the subsequent state again points EIP to an unmapped page—the processor enters an infinite, deterministic loop of hardware exception transitions where the retired-instruction counter remains permanently at zero.",
+        "code": "[Fetch EIP @ PTE.P=0] ──► #PF (Vector 14)\n        ▲                       │\n        │        (ESP > base)   ▼   (ESP == base -> Guard Page Fault)\n        │             IDT[14] Task Gate              IDT[8] #DF Task Gate\n        │                     │                              │\n        └─────── Load Non-Zero CR3 / TSS ◄───┴───► Load Zero-Branch CR3 / TSS",
+        "title": "Instruction-Less Clocking via Continuous #PF and #DF Loops"
+      },
+      {
+        "body": "To turn fault dispatch into a Turing-complete machine without arithmetic instructions, Bangert et al. encode virtual counter variables in task stack pointers (ESP) positioned above unmapped 4 KiB guard pages. During IA-32 exception delivery, pushing the exception frame and 32-bit error code implicitly decrements ESP by a fixed byte stride—supplying a hardware decrement primitive. When a counter reaches zero, ESP rests directly on the lower edge of the mapped stack page; the next #PF delivery attempts to push below that boundary into the non-present guard page, producing a contributory fault during fault delivery. IA-32 hardware specifies that a #PF raised while delivering a #PF escalates to a Double Fault (#DF, vector 8). Routing vector 14 to the non-zero successor and vector 8 to the zero-branch successor yields a complete decrement-and-branch-if-zero predicate while ensuring the #DF task gate itself has a valid mapping so the processor never escalates to a reset-inducing Triple Fault.",
+        "code": "High Addr │  ...                                      │\n          │  0x00020020  ESP when N = 2               │\n          │  0x00020010  ESP when N = 1  (#PF pushes) │\n0x00020000├───────────── 4 KiB Page Boundary ─────────┤  (N = 0 threshold)\n          │  0x0001FFFF  Guard Page (PTE.P = 0)       │\n          │              Push here during #PF ──► #DF │\nLow Addr  │  ...                                      │",
+        "title": "Decrement-and-Branch-if-Zero via Stack-Push Side Effects and Guard Boundaries"
+      },
+      {
+        "body": "Decrement and conditional branching alone are insufficient without a way to transfer values between counters and chain arbitrary virtual instructions. IA-32 hardware task switching (invoked through IDT task gates) automatically writes the outgoing CPU register image into the current Task State Segment (TSS) and loads the incoming register image—including CR3, EIP, and ESP—from the target TSS. By placing a TSS across a 4 KiB (0x1000) virtual page boundary (\"split TSS\") and assigning distinct physical frames to the two halves across different page directories, a single hardware task switch performs selective memory-to-memory data movement (mov). Because each task switch reloads CR3, the weird machine simultaneously updates its active page tables and IDT mappings, enabling arbitrary programs compiled to movdbz to execute purely inside the MMU and descriptor-handling silicon.",
+        "code": "Virtual TSS Layout (Split Across 0x1000 Boundary):\n  Page A [0x...FC0 .. 0x...FFF] ──► Physical Frame P_src  (CR3 / control fields)\n  Page B [0x...000 .. 0x...027] ──► Physical Frame P_dst  (ESP / register state)\n\nHardware Task Switch Side Effect:\n  1. Save outgoing registers ──► writes ESP into P_dst\n  2. Load incoming TSS fields ◄── reads next CR3, EIP, and ESP from remapped frames\n  3. Re-enter unmapped EIP fetch under new CR3 (0 instructions retired)",
+        "title": "Split-TSS Page Boundaries, CR3 Reloads, and Data Movement (movdbz)"
+      }
+    ]
+  },
+  "originStory": {
+    "callout": {
+      "body": "Security models traditionally assume that if no native CPU instructions are fetched and retired, no computation can occur. By splitting IA-32 descriptor and TSS structures across 4 KiB page boundaries and chaining #PF and #DF task gates, the processor's own fault-recovery silicon becomes a Turing-complete computer that executes programs with zero retired instructions.",
+      "title": "The Weird-Machine Threshold"
+    },
+    "codeExample": {
+      "caption": "Conceptual movdbz (move, decrement, and branch if zero) virtual instruction realized by IA-32 fault transitions",
+      "code": "# Abstract OISC primitive implemented purely by MMU + IDT + TSS tables\n# movdbz(dst, src, next_nonzero, next_zero):\n#   1. Hardware task switch across split TSS copies state (src -> dst)\n#   2. Unmapped EIP fetch triggers #PF (vector 14), pushing frame & decrementing ESP\n#   3. If ESP crosses non-present guard boundary -> #DF (vector 8) loads CR3(next_zero)\n#   4. Otherwise -> #PF (vector 14) task gate loads CR3(next_nonzero)\n#   Retired CPU instructions per cycle: 0"
+    },
+    "heading": "Why Hardware Fault Dispatch Contains a Hidden Computer",
+    "paragraphs": [
+      "The IA-32 (32-bit x86) architecture inherited a richly stateful hardware exception and task-management subsystem designed in the 1980s to accelerate operating-system context switches and protect memory isolation directly in silicon. Rather than delegating all context saving to software, IA-32 hardware walks multi-level page tables through the Memory Management Unit (MMU), consults the Interrupt Descriptor Table (IDT) and Global Descriptor Table (GDT), pushes error frames onto stacks, escalates contributory faults into Double Faults (#DF), and—when configured with Task Gates—automatically saves and reloads entire register sets and address spaces (CR3) via Task State Segments (TSS).",
+      "At the 7th USENIX Workshop on Offensive Technologies (WOOT '13), Julian Bangert, Sergey Bratus, Rebecca Shapiro, and Sean W. Smith of Dartmouth College demonstrated that this legacy fault-handling machinery is itself Turing-complete. In \"The Page-Fault Weird Machine: Lessons in Instruction-less Computation,\" they showed that carefully crafted IA-32 page tables, IDT task gates, and split TSS structures force the processor to compute arbitrary functions while retiring exactly zero CPU instructions. Every step is driven entirely by unmapped instruction fetches and the hardware's deterministic responses to page faults and double faults.",
+      "From a Language-Theoretic Security (LangSec) perspective, the result is a foundational counterexample to instruction-centric trust analysis. Static verification, instruction-level Control-Flow Integrity (CFI), and execution-trace monitors typically treat the CPU Instruction Set Architecture (ISA) as the sole locus of computation. The Page-Fault Weird Machine proves that complex hardware metadata tables—page directories, descriptor tables, and task segments—constitute an implicit bytecode whose interpreter lives permanently inside the processor's MMU and exception-dispatch logic."
+    ]
+  },
+  "relatedIds": [
+    "dwarf",
+    "elf-ld",
+    "movfuscator",
+    "ghost-in-the-machine"
+  ],
+  "securityAndHardening": {
+    "heading": "Research Impact & Architectural Hardening",
+    "intro": "Although provisioning the Page-Fault Weird Machine requires privileged control over IA-32 page tables, the IDT, and TSS structures (making it an architectural proof of concept rather than an unprivileged user-space exploit), its theoretical impact reshaped how security engineers reason about hardware trust boundaries, virtualization integrity, and sub-ISA computation.",
+    "mitigations": [
+      {
+        "detail": "AMD64 / Intel 64 long mode removes legacy IA-32 hardware task switching and disallows IDT task gates. Exception dispatch uses the simpler Interrupt Stack Table (IST) mechanism, which switches stack pointers without swapping CR3 or executing multi-register TSS save/restore loops in silicon.",
+        "layer": "HARDWARE",
+        "name": "x86-64 Long Mode (Elimination of Hardware Task Switching)"
+      },
+      {
+        "detail": "Second-level address translation (Intel EPT / AMD NPT) paired with virtualization-based security (such as Hypervisor-Protected Code Integrity) marks guest page tables, IDT, GDT, and TSS frames read-only to the guest kernel, trapping unauthorized mutations into the hypervisor before a fault-driven state machine can be constructed.",
+        "layer": "HYPERVISOR",
+        "name": "Hypervisor-Enforced Page-Table & Descriptor Integrity (EPT / HVCI)"
+      },
+      {
+        "detail": "Modern kernels strictly restrict write access to CR3, IDTR, GDTR, and TR to audited Ring-0 initialization paths, map descriptor and TSS tables on page-aligned, non-split read-only memory, and configure #DF handlers to trigger an immediate deterministic kernel panic rather than chaining into task-switch loops.",
+        "layer": "KERNEL",
+        "name": "Strict Ring-0 Isolation & Non-Split Read-Only Descriptor Tables"
+      },
+      {
+        "detail": "Hardware Performance Monitoring Units (PMU) and hypervisor exception bitmaps can track ratios of page faults and double faults relative to retired instructions. Sustained #PF/#DF bursts with zero retired instructions present an unmistakable microarchitectural anomaly invisible to instruction-trace monitors alone.",
+        "layer": "MONITORING",
+        "name": "Exception-Rate Telemetry & Sub-ISA Anomaly Detection"
+      }
+    ],
+    "realWorldImpact": [
+      "Landmark WOOT '13 proof of instruction-less computation: Bangert, Bratus, Shapiro, and Smith (Dartmouth College, 2013) demonstrated that Turing-complete computation exists below the x86 instruction set, proving that monitoring retired instructions alone cannot establish the absence of hidden computation.",
+      "Architectural validation of x86-64 simplification: The construction highlighted why eliminating legacy IA-32 hardware task switching and IDT task gates in x86-64 long mode substantially reduces implicit hardware state-machine complexity.",
+      "LangSec & sub-architectural lineage: Alongside sibling WOOT research on DWARF .eh_frame exception-handling weird machines (2011) and ELF dynamic-linker relocations (2013), the Page-Fault Weird Machine motivated hypervisor-backed page-table integrity (EPT/HVCI) and laid conceptual groundwork for analyzing later non-retiring hardware weird machines such as transient-execution weird machines."
+    ]
+  },
+  "subtitle": "How Bangert, Bratus, Shapiro & Smith turned IA-32 page tables, IDT task gates, and split TSS structures into a Turing-complete movdbz computer that retires zero CPU instructions."
+}

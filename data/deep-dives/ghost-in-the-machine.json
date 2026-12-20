@@ -1,0 +1,427 @@
+{
+  "architecture": {
+    "heading": "The Transient Weird-Gate Architecture",
+    "intro": "A transient-execution weird machine maps the primitives of a synchronous Boolean circuit onto microarchitectural state that persists across speculative pipeline rollbacks. Instead of flipping architectural registers with ALU instructions, the machine encodes bits as cache-line residency and evaluates logic via timing races inside mispredicted or faulting instruction windows.",
+    "isaTable": {
+      "headers": [
+        "Primitive",
+        "Host Mechanism",
+        "How It Works"
+      ],
+      "rows": [
+        [
+          "Bit Storage (Weird Register)",
+          "L1/L2 Data Cache Line Residency",
+          "Assigns each logical wire to a dedicated cache-aligned dummy address: resident in cache (fast hit) encodes 1, while evicted or flushed (slow miss) encodes 0 outside architectural registers."
+        ],
+        [
+          "Transient Execution Window",
+          "Branch Predictor (PHT), BTB, or Exception Pipeline",
+          "Creates a bounded interval of speculative out-of-order execution whose architectural effects are later squashed while its cache-line allocations remain observable."
+        ],
+        [
+          "Monotonic Logic (AND / OR)",
+          "Dependent Speculative Memory Loads",
+          "Orders speculative loads inside a transient window so an output cache line is fetched only when the input latency or branch-resolution conditions satisfy the gate truth table."
+        ],
+        [
+          "Inverting Logic (NOT)",
+          "Input-Latency vs. Window-Collapse Race",
+          "Races an input-dependent branch or exception resolution against a speculative output fetch: an uncached input (0, slow miss) keeps the window open long enough to fetch the output (1), whereas a cached input (1, fast hit) collapses the window early, leaving the output uncached (0)."
+        ],
+        [
+          "Functional Completeness (NAND)",
+          "Composed Transient Gates over Cache State",
+          "Combines conjunctive (AND) and inverting (NOT) weird gates into NAND circuits; paired with an architectural outer scheduling loop, this achieves Turing-complete computation over hidden cache state."
+        ],
+        [
+          "Clock & State Readout",
+          "Cache Flush & Flush+Reload Timing Loop",
+          "Clears intermediate cache lines between evaluation stages, triggers repeated transient windows as circuit clock ticks, and samples final wire states by timing memory-access latency."
+        ]
+      ]
+    }
+  },
+  "id": "ghost-in-the-machine",
+  "kicker": "Deep-Dive Chapter · Microarchitectural Computation",
+  "lab": {
+    "description": "Step through conceptual microarchitectural state transitions for cache-residency weird gates—observing how speculative execution windows evaluate NOT and NAND logic in L1 cache state, and how hardware speculation barriers abort unintended state transitions.",
+    "stepperConfig": {
+      "modeLabel": "Hardware Defense Mode",
+      "modes": [
+        {
+          "id": "baseline",
+          "label": "Unmitigated Speculation (Baseline)"
+        },
+        {
+          "id": "hardened",
+          "label": "Speculation Barriers & Isolation (Hardened)"
+        }
+      ],
+      "presets": [
+        {
+          "id": "transient-not-gate",
+          "name": "Transient NOT Gate (NOT 0 → 1)",
+          "steps": [
+            {
+              "detail": "Evicts both the input wire address (Line_In) and the output wire address (Line_Out) from the cache hierarchy to encode initial state In = 0, Out = 0.",
+              "kind": "write",
+              "op": "CACHE_PREP (Flush Line_In, Line_Out)",
+              "state": [
+                {
+                  "note": "Logical input bit = 0 (slow miss)",
+                  "slot": "L1 Cache: Line_In",
+                  "value": "UNCACHED (0)"
+                },
+                {
+                  "note": "Logical output wire initialized = 0",
+                  "slot": "L1 Cache: Line_Out",
+                  "value": "UNCACHED (0)"
+                },
+                {
+                  "note": "No architectural ALU state used",
+                  "slot": "Architectural Regs",
+                  "value": "UNCHANGED"
+                },
+                {
+                  "note": "Pipeline awaiting speculative branch",
+                  "slot": "Speculation Window",
+                  "value": "IDLE"
+                }
+              ]
+            },
+            {
+              "detail": "Conditions the conditional branch predictor so the out-of-order front end predicts the speculative fall-through path while the branch predicate depends on loading Line_In.",
+              "kind": "control",
+              "op": "PREDICT_BRANCH (Train Predictor)",
+              "state": [
+                {
+                  "note": "Still uncached; predicate load will miss",
+                  "slot": "L1 Cache: Line_In",
+                  "value": "UNCACHED (0)"
+                },
+                {
+                  "note": "Still uncached prior to transient fetch",
+                  "slot": "L1 Cache: Line_Out",
+                  "value": "UNCACHED (0)"
+                },
+                {
+                  "note": "Predictor biases pipeline to speculate",
+                  "slot": "Branch Predictor (PHT)",
+                  "value": "PREDICT_TAKEN"
+                },
+                {
+                  "note": "Speculative path queued behind Line_In load",
+                  "slot": "Speculation Window",
+                  "value": "OPENING"
+                }
+              ]
+            },
+            {
+              "detail": "Because Line_In misses L1/L2 (encoded 0), branch resolution stalls on main-memory latency; during the open transient window, the speculative path fetches Line_Out into L1 cache.",
+              "hardenedAbort": "Hardware speculation barrier (LFENCE on x86-64 / CSDB on ARM) serializes the pipeline before the speculative load, preventing transient cache fills from modifying L1 residency.",
+              "kind": "compute",
+              "op": "RACE_WINDOW (Transient Fetch of Line_Out)",
+              "state": [
+                {
+                  "note": "Miss latency holds transient window open",
+                  "slot": "L1 Cache: Line_In",
+                  "value": "MISS_PENDING (0)"
+                },
+                {
+                  "note": "Speculatively allocated → logical output = 1",
+                  "slot": "L1 Cache: Line_Out",
+                  "value": "CACHED (1)"
+                },
+                {
+                  "note": "Transient instructions have not retired",
+                  "slot": "Architectural Regs",
+                  "value": "UNCOMMITTED"
+                },
+                {
+                  "note": "Window remained open long enough to fetch",
+                  "slot": "Speculation Window",
+                  "value": "ACTIVE_RACE"
+                }
+              ]
+            },
+            {
+              "detail": "The predicate finally resolves as mispredicted; the reorder buffer squashes all transient instructions and restores architectural state, but leaves Line_Out resident in L1 cache.",
+              "kind": "control",
+              "op": "SQUASH_ROLLBACK (Pipeline Recovery)",
+              "state": [
+                {
+                  "note": "Predicate load completed after race window",
+                  "slot": "L1 Cache: Line_In",
+                  "value": "RESOLVED"
+                },
+                {
+                  "note": "Microarchitectural side effect survives rollback",
+                  "slot": "L1 Cache: Line_Out",
+                  "value": "CACHED (1)"
+                },
+                {
+                  "note": "Zero logical operations retired to ISA state",
+                  "slot": "Architectural Regs",
+                  "value": "ROLLED_BACK"
+                },
+                {
+                  "note": "Speculative instructions discarded",
+                  "slot": "Speculation Window",
+                  "value": "SQUASHED"
+                }
+              ]
+            },
+            {
+              "detail": "Measures access latency to Line_Out via a Flush+Reload probe: a fast L1 cache hit decodes as logical 1, completing NOT(0) = 1 purely in microarchitectural state.",
+              "kind": "read",
+              "op": "TIME_READOUT (Probe Line_Out Latency)",
+              "state": [
+                {
+                  "note": "Fast hit latency decodes logical output = 1",
+                  "slot": "L1 Cache: Line_Out",
+                  "value": "HIT → 1"
+                },
+                {
+                  "note": "Logical inversion verified: NOT(0) = 1",
+                  "slot": "Decoded Gate Output",
+                  "value": "1 (TRUE)"
+                },
+                {
+                  "note": "ISA trace shows no committed NOT instruction",
+                  "slot": "Architectural Regs",
+                  "value": "CLEAN"
+                },
+                {
+                  "note": "Gate cycle complete",
+                  "slot": "Speculation Window",
+                  "value": "CLOSED"
+                }
+              ]
+            }
+          ],
+          "summary": "Conceptual state trace of a latency-raced transient NOT gate evaluating NOT(0) = 1 purely in L1 cache residency."
+        },
+        {
+          "id": "transient-nand-gate",
+          "name": "Transient NAND Gate (NAND 1,1 → 0)",
+          "steps": [
+            {
+              "detail": "Preloads both input wire addresses (Line_A and Line_B) into L1 cache (logical 1, 1) and flushes Line_Out (logical 0) to prepare the two-input weird gate.",
+              "kind": "write",
+              "op": "CACHE_PREP (Encode A=1, B=1, Out=0)",
+              "state": [
+                {
+                  "note": "Logical input A = 1 (fast L1 hit)",
+                  "slot": "L1 Cache: Line_A",
+                  "value": "CACHED (1)"
+                },
+                {
+                  "note": "Logical input B = 1 (fast L1 hit)",
+                  "slot": "L1 Cache: Line_B",
+                  "value": "CACHED (1)"
+                },
+                {
+                  "note": "Logical output wire initialized = 0",
+                  "slot": "L1 Cache: Line_Out",
+                  "value": "UNCACHED (0)"
+                },
+                {
+                  "note": "Ready to enter transient window",
+                  "slot": "Speculation Window",
+                  "value": "IDLE"
+                }
+              ]
+            },
+            {
+              "detail": "Establishes an indirect-branch prediction entry in the BTB pointing to the speculative output-fetch gadget while the architectural branch target depends on loading Line_A and Line_B.",
+              "hardenedAbort": "Enhanced IBRS (eIBRS) or Retpoline isolates indirect branch prediction targets, blocking predictable speculative redirection via the Branch Target Buffer.",
+              "kind": "control",
+              "op": "BTB_SETUP (Predict Speculative Path)",
+              "state": [
+                {
+                  "note": "Cached input ready for fast predicate check",
+                  "slot": "L1 Cache: Line_A",
+                  "value": "CACHED (1)"
+                },
+                {
+                  "note": "Cached input ready for fast predicate check",
+                  "slot": "L1 Cache: Line_B",
+                  "value": "CACHED (1)"
+                },
+                {
+                  "note": "BTB predicts speculative gadget path",
+                  "slot": "Branch Target Buffer",
+                  "value": "PREDICT_GADGET"
+                },
+                {
+                  "note": "Window opens pending dual-input resolution",
+                  "slot": "Speculation Window",
+                  "value": "OPENING"
+                }
+              ]
+            },
+            {
+              "detail": "Both Line_A and Line_B hit immediately in L1 cache, so the branch target resolves within a few cycles—collapsing the transient window before the speculative load of Line_Out can issue.",
+              "hardenedAbort": "Speculative cache isolation / no-fill buffering prevents transient memory operations from allocating observable lines in the coherent L1 cache hierarchy.",
+              "kind": "compute",
+              "op": "FAST_RESOLVE (Dual L1 Hit Collapse)",
+              "state": [
+                {
+                  "note": "Fast hit accelerates predicate resolution",
+                  "slot": "L1 Cache: Line_A",
+                  "value": "L1_HIT (1)"
+                },
+                {
+                  "note": "Fast hit accelerates predicate resolution",
+                  "slot": "L1 Cache: Line_B",
+                  "value": "L1_HIT (1)"
+                },
+                {
+                  "note": "Never fetched before pipeline squash",
+                  "slot": "L1 Cache: Line_Out",
+                  "value": "UNCACHED (0)"
+                },
+                {
+                  "note": "Collapsed before transient load issued",
+                  "slot": "Speculation Window",
+                  "value": "COLLAPSED_EARLY"
+                }
+              ]
+            },
+            {
+              "detail": "The processor recovers to the true architectural target; no transient side effect reached the cache hierarchy, preserving Line_Out in the evicted state.",
+              "kind": "control",
+              "op": "SQUASH_ROLLBACK (Architectural Squash)",
+              "state": [
+                {
+                  "note": "Remains evicted → encodes logical 0",
+                  "slot": "L1 Cache: Line_Out",
+                  "value": "UNCACHED (0)"
+                },
+                {
+                  "note": "No NAND logic retired in architectural state",
+                  "slot": "Architectural Regs",
+                  "value": "ROLLED_BACK"
+                },
+                {
+                  "note": "Misprediction recovery completed",
+                  "slot": "Speculation Window",
+                  "value": "SQUASHED"
+                },
+                {
+                  "note": "Side-channel output wire untouched",
+                  "slot": "Microarch Side Effect",
+                  "value": "NONE"
+                }
+              ]
+            },
+            {
+              "detail": "Probes Line_Out via timing measurement: a slow cache miss decodes as logical 0, completing NAND(1, 1) = 0 and demonstrating a functionally complete universal gate.",
+              "kind": "read",
+              "op": "TIME_READOUT (Probe Line_Out Latency)",
+              "state": [
+                {
+                  "note": "Slow miss latency decodes logical output = 0",
+                  "slot": "L1 Cache: Line_Out",
+                  "value": "MISS → 0"
+                },
+                {
+                  "note": "Universal gate verified: NAND(1, 1) = 0",
+                  "slot": "Decoded Gate Output",
+                  "value": "0 (FALSE)"
+                },
+                {
+                  "note": "Architectural trace reveals no Boolean ALU ops",
+                  "slot": "Architectural Regs",
+                  "value": "CLEAN"
+                },
+                {
+                  "note": "Gate cycle complete",
+                  "slot": "Speculation Window",
+                  "value": "CLOSED"
+                }
+              ]
+            }
+          ],
+          "summary": "Conceptual state trace of a functionally complete transient NAND gate evaluating NAND(1, 1) = 0 by collapsing the speculation window on dual L1 cache hits."
+        }
+      ]
+    },
+    "title": "Interactive Transient Weird-Gate Simulator",
+    "type": "stepper"
+  },
+  "mechanics": {
+    "heading": "Step-by-Step Mechanics & Computational Boundaries",
+    "subsections": [
+      {
+        "body": "In a microarchitectural weird machine, logical values never occupy architectural registers during gate evaluation. Instead, each Boolean variable is assigned a cache-line-aligned dummy memory location: presence in the L1/L2 data cache (fast load latency) represents logical 1, while absence from the cache (slow main-memory miss) represents logical 0. Earlier microarchitectural weird machines depended on Intel TSX transactions (`XBEGIN`/`XABORT`) to trigger deterministic rollbacks while keeping cache mutations alive. Wang, Brown, and Wahby generalized this substrate by showing that any transient execution source—faulting instructions (exceptions), mispredicted conditional branches (Pattern History Table), or mispredicted indirect branches (Branch Target Buffer)—opens a speculative window capable of driving cache-residency transitions across Intel, AMD, and ARM silicon.",
+        "code": "Wire Encoding (Microarchitectural Tape)\n---------------------------------------\n  addr_X in L1/L2 cache  (fast hit)   ==>  Logical 1\n  addr_X flushed to DRAM (slow miss)  ==>  Logical 0\n\nTransient Window Triggers (TSX-Free)\n---------------------------------------\n  1. Exception path     : faulting op delays retirement; speculative loads run\n  2. Conditional branch : trained PHT predicts taken; predicate load stalls\n  3. Indirect branch    : BTB steers front end to speculative gadget target",
+        "title": "Cache-Residency Encoding & Transient Windows Beyond TSX"
+      },
+      {
+        "body": "Monotonic operations such as OR or AND arise naturally in speculative execution because a transient load can readily bring an output address into cache whenever an input triggers it. The formal obstacle to functional completeness is logical inversion (NOT): the gate must fetch the output line into cache if and only if the input line is *absent*. Wang et al. solved this cleanly by exploiting a controlled latency race inside the transient window. If the branch predicate (or exception resolution) depends on reading the input wire, an uncached input (0) stalls resolution for tens or hundreds of cycles, giving a speculative load enough time to fetch the output line into cache (1). Conversely, a cached input (1) resolves the misprediction quickly, squashing the pipeline before the output fetch can complete and leaving the output uncached (0). Their redesigned NOT construction runs roughly an order of magnitude faster than prior TSX-based implementations, and combining NOT with conjunctive gates yields universal NAND logic.",
+        "code": "Conceptual Latency Race for Transient NOT(In) -> Out\n----------------------------------------------------\nCase In = 0 (Line_In uncached / slow miss):\n  t=0   : predicate loads Line_In (cache miss -> stalls ~100+ cycles)\n  t=10  : speculative path fetches Line_Out into L1 cache [Out = 1]\n  t=120 : predicate resolves -> pipeline squashed (Line_Out stays cached)\n\nCase In = 1 (Line_In cached / fast hit):\n  t=0   : predicate loads Line_In (L1 hit -> resolves in ~4 cycles)\n  t=6   : misprediction detected -> pipeline squashed early\n  t=7   : speculative fetch of Line_Out never allocates [Out = 0]",
+        "title": "Inversion Without Architectural Branches: The Racing NOT Gate"
+      },
+      {
+        "body": "Because microarchitectural weird gates operate on physical timing margins rather than deterministic architectural state transitions, they are inherently noisy channels. Hardware prefetchers, cache-set conflicts, OS timer interrupts, and out-of-order scheduler jitter can prematurely evict a wire or widen a race window. Across Intel (x86-64), AMD (x86-64), and ARM (ARM64) processors, Wang et al. measured empirical single-gate accuracies between roughly 95% and 99%, with one million weird-gate evaluations completing in approximately 0.5 to 4.5 seconds depending on the chosen transient primitive (such as TSX versus BTB or branch-predictor windows). While individual gates establish theoretical completeness, composing deep multi-layer circuits demands error-resilient representations and automated synthesis—directly motivating the same group's follow-up work, Flexo (USENIX Security 2024), which introduced differential encoding and a compiler from C/C++ into practical microarchitectural circuits.",
+        "title": "Noise, Cross-Architecture Accuracy, and the Bridge to Flexo"
+      }
+    ]
+  },
+  "originStory": {
+    "callout": {
+      "body": "When speculative rollback reverts architectural registers and memory commits without reverting cache-line allocations, the gap between the formal ISA specification and the physical silicon creates a persistent secondary state tape. Once an inverting timing race (NOT) joins conjunctive speculative loads (AND) over that tape, non-committed execution becomes functionally complete (NAND)—turning transient side effects into a general-purpose computing substrate.",
+      "title": "The Weird-Machine Threshold: Non-Committed State Persistence"
+    },
+    "codeExample": {
+      "caption": "Conceptual specification of a cache-residency transient weird gate (abstract model, non-weaponized)",
+      "code": "// Abstract Model: Transient Weird Gate (NOT)\n// Representation: cached(addr) == 1, uncached(addr) == 0\n\nprepare_wires(Line_In, Line_Out):\n    flush(Line_Out)                     // initialize Out = 0\n\nevaluate_not_gate(Line_In, Line_Out):\n    // Predicate depends on reading Line_In (fast if 1, slow if 0)\n    if (architecturally_false_predicate_depending_on(Line_In)):\n        // Transient-only body: architectural effects always squashed,\n        // but cache allocation of Line_Out persists if window stays open.\n        speculative_load(Line_Out)\n\nreadout(Line_Out):\n    return (measure_latency(Line_Out) < HIT_THRESHOLD) ? 1 : 0"
+    },
+    "heading": "From Speculative Side Channels to Microarchitectural Weird Machines (µWMs)",
+    "paragraphs": [
+      "Modern superscalar processors maintain a strict architectural abstraction: the Instruction Set Architecture (ISA) promises that instructions execute sequentially and that mispredicted branches or faulting operations leave zero visible effect once squashed. Beneath that contract, however, out-of-order pipelines execute instructions transiently to hide memory latency. When a prediction fails or an exception fires, the CPU rolls back architectural registers and pending writes, yet microarchitectural state—such as which cache lines were fetched into L1/L2 or how predictor tables were updated—often persists.",
+      "Spectre and Meltdown (2018) demonstrated how transient side effects leak secrets across security boundaries. In 2021, Dmitry Evtyushkin and colleagues (ASPLOS '21, Computing with Time) reframed those same side effects from data exfiltration to covert computation, introducing microarchitectural weird machines (µWMs) that evaluate Boolean circuits in cache timing rather than ALU registers. Early µWMs relied heavily on Intel Transactional Synchronization Extensions (TSX) to orchestrate clean rollbacks—a hardware feature that Intel subsequently disabled or deprecated across many processors due to transactional side-channel vulnerabilities.",
+      "At the 17th IEEE Workshop on Offensive Technologies (WOOT '23, co-located with IEEE S&P 2023), Ping-Lun Wang, Fraser Brown, and Riad S. Wahby (Carnegie Mellon University) won Best Student Paper with The Ghost Is The Machine: Weird Machines in Transient Execution. They removed the reliance on Intel TSX by demonstrating that universal transient execution mechanisms—exceptions, conditional branch predictors, and Branch Target Buffers (BTBs)—can implement functionally complete weird logic gates (NOT, AND, and NAND) across Intel, AMD, and ARM processors, establishing the direct theoretical foundation for compiler-generated µWMs in Flexo (USENIX Security 2024)."
+    ]
+  },
+  "relatedIds": [
+    "flexo",
+    "mmu-pagefault",
+    "movfuscator",
+    "dop"
+  ],
+  "securityAndHardening": {
+    "heading": "Research Impact & Microarchitectural Defenses",
+    "intro": "From a Language-Theoretic Security (LangSec) perspective, transient-execution weird machines expose an underspecified hardware-software interface: the CPU parses an instruction stream whose legal architectural semantics conceal an unconstrained microarchitectural state machine. Defending against covert transient computation requires bounding speculative windows and isolating non-architectural state at the hardware, compiler, and ISA-specification layers.",
+    "mitigations": [
+      {
+        "detail": "Inserting serializing or speculation-fencing instructions (such as LFENCE on x86-64 or CSDB on ARM) along sensitive control-flow boundaries forces branch predicates to resolve before dependent loads issue, eliminating the open transient window required for weird-gate timing races.",
+        "layer": "HARDWARE",
+        "name": "Speculation Barriers (LFENCE / CSDB)"
+      },
+      {
+        "detail": "Using Retpoline code generation or hardware Enhanced Indirect Branch Restricted Speculation (eIBRS) and Indirect Branch Predictor Barriers (IBPB) prevents predictable or cross-context steering of the Branch Target Buffer into speculative weird-gate gadgets.",
+        "layer": "COMPILER",
+        "name": "Retpolines & Indirect-Branch Isolation (eIBRS / IBPB)"
+      },
+      {
+        "detail": "Hardware cache partitioning and speculative no-fill buffering isolate transient memory fetches from the coherent L1/L2 cache hierarchy until instruction retirement, ensuring squashed instructions cannot persist logical bits in cache residency.",
+        "layer": "HARDWARE",
+        "name": "Cache Partitioning & Speculative Buffer Isolation"
+      },
+      {
+        "detail": "Extending formal ISA contracts and hardware designs with speculative taint tracking and strict microarchitectural isolation treats side-effect channels as first-class state machines, preventing transient computation by construction rather than relying on fragile software mitigations.",
+        "layer": "SPEC",
+        "name": "Microarchitectural Isolation & Augmented ISA Contracts"
+      }
+    ],
+    "realWorldImpact": [
+      "ASPLOS 2021 — Evtyushkin, Benjamin, Elwell, Eitel, Sapello, and Ghosh ('Computing with Time: Microarchitectural Weird Machines') pioneered µWMs and demonstrated cache-timing weird gates and circuits (including SHA-1) driven primarily by Intel TSX rollbacks.",
+      "WOOT '23 (Best Student Paper) — Wang, Brown, and Wahby ('The Ghost Is The Machine: Weird Machines in Transient Execution') generalized transient weird gates beyond TSX to exceptions, branch predictors, and BTBs, achieving 95–99% empirical gate accuracy across Intel, AMD, and ARM processors and releasing the open-source Transient-Weird-Machine research artifact.",
+      "USENIX Security 2024 — Wang, Paccagnella, Wahby, and Brown built directly upon the WOOT '23 gate primitives in Flexo ('Bending Microarchitectural Weird Machines Towards Practicality'), introducing differential encoding and an end-to-end compiler from C/C++ to composable microarchitectural circuits."
+    ]
+  },
+  "subtitle": "How speculative execution windows, branch predictors, and cache-line residency form functionally complete Boolean logic gates across Intel, AMD, and ARM processors without committing architectural instructions."
+}

@@ -234,6 +234,70 @@
   box-shadow: 0 0 0 1.5px var(--border-strong);
 }
 
-.defense-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+.defense-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
 .defense-card { padding: 18px; display: flex; flex-direction: column; gap: 8px; }
 .defense-num { font-family: var(--font-mono); font-size: 0.72rem; font-weight: 800; color: var(--cat-defenses); }
+
+.langsec-card {
+  padding: 24px;
+  border-top: 5px solid var(--cat-defenses);
+  margin-bottom: 24px;
+}
+.langsec-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 22px;
+  align-items: start;
+}
+@media (max-width: 860px) { .langsec-grid { grid-template-columns: 1fr; } }
+
+.langsec-principles {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+.langsec-principle {
+  background: var(--bg-subtle);
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 0.83rem;
+  color: var(--ink-muted);
+}
+.langsec-principle strong {
+  display: block;
+  color: var(--ink);
+  margin-bottom: 3px;
+}
+
+.defense-subhead {
+  margin: 28px 0 14px;
+}
+.defense-subhead h3 {
+  font-family: var(--font-serif);
+  font-size: 1.32rem;
+  font-weight: 800;
+}
+.defense-subhead p {
+  font-size: 0.88rem;
+  color: var(--ink-muted);
+  margin-top: 3px;
+}
+
+.defense-how-box {
+  background: var(--bg-subtle);
+  border: 1.5px solid var(--border);
+  border-radius: 8px;
+  padding: 9px 11px;
+  font-size: 0.79rem;
+  color: var(--ink-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.defense-how-box strong {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  color: var(--cat-defenses);
+}

@@ -1,0 +1,127 @@
+{
+  "architecture": {
+    "heading": "The Weird Architecture: Dual-Layer Parser & Key Multiplexing",
+    "intro": "Unlike Turing-complete weird machines that hijack instruction dispatch, Mitra and AES-GCM crypto-polyglots form a deterministic Parser Differential machine. Its address space is partitioned into disjoint byte ranges plus a 16-byte GHASH fixup block; its transition logic combines file-format layout constraints with linear algebra over GF(2^128); and its execution selector—the effective clock—is the choice of viewing application (file extension or magic-byte heuristic) or decryption key.",
+    "isaTable": {
+      "headers": [
+        "Primitive",
+        "Host Mechanism",
+        "How It Works"
+      ],
+      "rows": [
+        [
+          "Start-Offset Relocatability",
+          "Relaxed header scanners (PDF, ZIP)",
+          "PDF readers scan the first 1,024 bytes for %PDF- and ZIP readers locate the End of Central Directory (EOCD) backwards from EOF, allowing another strict format (such as PNG) to claim byte offset 0."
+        ],
+        [
+          "Opaque Masking (Parasite / Cavity)",
+          "Ancillary chunks, comments & unreferenced streams",
+          "Lowercase PNG ancillary chunks, unreferenced PDF object streams, and unused format padding let one parser skip foreign bytes verbatim while a second parser treats those exact bytes as active syntax."
+        ],
+        [
+          "Sequential & Interleaved Composition (Stack / Zipper)",
+          "EOF stop-markers & mutual comments",
+          "Formats that halt cleanly at an end marker (such as PNG IEND) ignore appended Stack payloads, while mutually commented Zipper layouts interleave alternating segments across two parsers."
+        ],
+        [
+          "Per-Block Keystream Decoupling",
+          "AES-CTR stream cipher mode",
+          "Because C_i = P_i XOR E_K(ctr_i) is independent per 16-byte block, an author can assign disjoint ciphertext regions to decrypt into Format A under key K1 and Format B under key K2, while letting the complementary key produce ignored pseudorandom bytes inside each format's cavities."
+        ],
+        [
+          "Tag-Equality Fixup Register",
+          "GHASH polynomial MAC over GF(2^128)",
+          "Every ciphertext block enters GHASH linearly with coefficient H^e_i; placing one 16-byte fixup block C_k in a mutually ignored region yields a single linear equation C_k * (H1^e_k XOR H2^e_k) = Delta that forces identical 128-bit tags under K1 and K2."
+        ],
+        [
+          "Interpretation Selector (Clock)",
+          "File extension, sniffer, or AEAD key K_j",
+          "A single static byte string evaluates to distinct valid documents depending solely on which parser or decryption key the verifier invokes, breaking single-meaning assumptions in security scanners and multi-key encryption pipelines."
+        ]
+      ]
+    }
+  },
+  "id": "mitra",
+  "kicker": "Deep-Dive Chapter · Parser Differentials & Cryptographic Polyglots",
+  "lab": {
+    "description": "Inspect all seven byte segments of a canonical PNG + PDF + ZIP polyglot constructed with Mitra-style masking. Toggle between the Overview, PNG, PDF, and ZIP parser views and step the read-head forward to observe how lowercase ancillary chunks, unreferenced PDF object streams, and an EOF-anchored ZIP footer allow three parsers to extract three completely different files from one byte sequence—the exact layout primitive extended across keys in AES-GCM crypto-polyglots.",
+    "labKey": "polyglotXray",
+    "title": "Polyglot X-Ray (PNG + PDF + ZIP)",
+    "type": "custom"
+  },
+  "mechanics": {
+    "heading": "Step-by-Step Mechanics & Formal Boundaries",
+    "subsections": [
+      {
+        "body": "Mitra models every supported file format using three structural properties: its start-offset constraint (fixed at byte 0, floating within a leading window, or footer-anchored from EOF), its tolerance for appended trailing bytes, and its native comment or container primitives capable of encapsulating opaque binary blobs. From those constraints, Mitra automates four canonical layouts: Stacks (Format B appended after Format A's stop marker), Cavities (Format B placed inside fixed unused header space or alignment padding of Format A), Parasites (Format B wrapped inside a comment, metadata tag, or ancillary chunk of Format A), and Zippers (mutual encapsulation where Format A comments out Format B's chunks and vice versa). In the classic PNG + PDF + ZIP construction, PNG owns byte 0, hides the PDF header inside a lowercase ancillary chunk, terminates at IEND, and lets PDF swallow PNG's image data inside an unreferenced object stream while ZIP enters from the 22-byte EOCD record at EOF.",
+        "code": "[0x0000] PNG Sig + IHDR               | PNG: reads    | PDF: scans past | ZIP: ignores\n[0x0021] PNG ancillary chunk (cAvE)   | PNG: skips    | PDF: %PDF-1.7   | ZIP: ignores\n[0x004D] PNG IDAT pixels + IEND       | PNG: renders  | PDF: in stream  | ZIP: ignores\n[0x0191] PDF Page & Catalog objects   | PNG: stopped  | PDF: reads      | ZIP: ignores\n[0x0261] PDF unreferenced stream 2    | PNG: stopped  | PDF: hides      | ZIP: ZIP entries\n[0x0391] PDF xref / startxref / %%EOF | PNG: stopped  | PDF: reads      | ZIP: ignores\n[0x03EA] ZIP EOCD footer (22 bytes)   | PNG: stopped  | PDF: tail skip  | ZIP: entry point",
+        "title": "Mitra’s Four Layout Topologies (Stacks, Cavities, Parasites, Zippers)"
+      },
+      {
+        "body": "AES-GCM authenticates ciphertext blocks C_1, ..., C_n and associated data blocks A_1, ..., A_m using GHASH, a polynomial evaluated in the finite field GF(2^128) at the secret hash subkey H = E_K(0^128), masked with the initial counter block S = E_K(J_0). Crucially, GHASH is strictly linear in every 16-byte ciphertext block C_i. Dodis, Grubbs, Ristenpart, and Woodage (CRYPTO 2018) exploited this linearity in their Invisible Salamanders attack against Facebook's AES-GCM attachment franking: given two keys K1 and K2, an adversary sets all ciphertext blocks except one 16-byte fixup block C_k, then solves a single linear equation in GF(2^128) so that GHASH_H1(A, C) XOR S1 equals GHASH_H2(A, C) XOR S2. Because nonzero elements of GF(2^128) have unique multiplicative inverses, C_k is computed directly in microseconds; extending the construction to r distinct keys merely requires r - 1 fixup blocks and solving a small linear system over GF(2^128).",
+        "code": "// AES-GCM authentication tag for key K_j (j in {1, 2}):\n//   H_j = E_{K_j}(0^128),  S_j = E_{K_j}(J_0)\n//   T_j = sum_i (C_i * H_j^(n + 2 - i)) XOR (L * H_j) XOR S_j   in GF(2^128)\n//\n// Isolate unknown 16-byte fixup block C_k with exponent e_k = n + 2 - k:\n//   T_1 == T_2\n//   <=> C_k * (H_1^e_k XOR H_2^e_k) = Delta(C_{i != k}, A, L, S_1, S_2)\n//   <=> C_k = Delta * (H_1^e_k XOR H_2^e_k)^(-1)   in GF(2^128)",
+        "title": "GHASH Linear Algebra in GF(2^128) & Invisible Salamanders (CRYPTO 2018)"
+      },
+      {
+        "body": "In 2022, Albertini, Duong, Gueron, Kölbl, Luykx, and Schmieg unified Mitra's format layouts with GHASH collisions to produce single AES-GCM ciphertexts that decrypt into distinct, valid file formats—such as PDF, Windows PE, and DICOM—depending on the key supplied. Each format's active bytes occupy ciphertext ranges that decrypt to harmless pseudorandom noise inside the other format's cavity, comment, or trailing region, while the 16-byte fixup block C_k is placed in a mutually ignored zone. From a formal-methods perspective, this is not a Turing-complete machine; its computational power is bounded to a Parser Differential, yet its security impact is severe whenever a verifier assumes one ciphertext or file maps to one canonical meaning. Prepending 256 zero bits (two 128-bit blocks) to the plaintext before AES-GCM encryption—and verifying all 256 zeros upon decryption—closes this degree of freedom: colliding two AES-CTR keystreams across 256 fixed bits requires roughly 2^128 work by the birthday bound, restoring standard cryptographic key commitment.",
+        "code": "// Key-Committing Padding Fix (Albertini et al., USENIX Security 2022):\n//   Encrypt(K, N, A, P):\n//     return AES-GCM.Enc(K, N, A, 0x00 * 32 || P)\n//\n//   Decrypt(K, N, A, C, T):\n//     M = AES-GCM.Dec(K, N, A, C, T)\n//     if M == FAIL or M[0..31] != (0x00 * 32):\n//       return FAIL   // Rejects mismatched key with 128-bit collision bound\n//     return M[32..]",
+        "title": "Composing Multi-Key AEAD Polyglots & The 256-Bit Zero-Padding Boundary"
+      }
+    ]
+  },
+  "originStory": {
+    "callout": {
+      "body": "A weird machine emerges whenever two recognizers—or two cryptographic keys—accept the same byte string under incompatible grammars. When neither the file specification nor the AEAD scheme binds a payload to a single unambiguous interpretation, the choice of viewer or decryption key becomes an implicit branch instruction over one static artifact.",
+      "title": "The Weird-Machine Threshold"
+    },
+    "codeExample": {
+      "caption": "Conceptual model combining Mitra disjoint byte-range partitioning with an AES-GCM GHASH fixup block over GF(2^128)",
+      "code": "Ciphertext C = [ Region R1 (Format A under K1) ]\n             | [ Region R2 (Format B under K2) ]\n             | [ 16-byte Fixup Block C_k       ]\n\nLayout invariants:\n  Under K1: R1 -> valid Format A;  R2, C_k -> ignored cavity / trailing bytes\n  Under K2: R2 -> valid Format B;  R1, C_k -> ignored cavity / trailing bytes\n\nTag-equality constraint in GF(2^128):\n  C_k * (H1^e_k XOR H2^e_k) = Delta   =>   Tag(K1, C) == Tag(K2, C)"
+    },
+    "heading": "From Permissive File Parsers to Ambiguous Ciphertexts",
+    "paragraphs": [
+      "Decades of pragmatic format design left ubiquitous binary formats—such as PNG, PDF, ZIP, Windows PE, and DICOM—with generous structural tolerances. Parsers frequently scan past leading bytes to find a magic signature, skip unrecognized metadata chunks or unreferenced object streams, and halt cleanly at an internal end-of-file marker without inspecting trailing data. In Language-Theoretic Security (LangSec), these overlapping acceptance rules guarantee parser differentials: a single byte sequence can simultaneously belong to the accepted languages of multiple distinct file parsers.",
+      "In 2020, reverse engineer Ange Albertini systematized this phenomenon with Mitra, an open-source generator that models file formats by their start-offset constraints, end-of-file tolerance, and comment or container wrappers. Rather than hand-tuning hex offsets, Mitra classifies multi-format constructions into four reusable topologies—Stacks, Cavities, Parasites, and Zippers—automating valid binary polyglots such as combined PNG, PDF, and ZIP files.",
+      "What began as a file-format curiosity crossed into applied cryptography through two landmark papers. At CRYPTO 2018, Yevgeniy Dodis, Paul Grubbs, Thomas Ristenpart, and Joanne Woodage introduced the Invisible Salamanders attack, showing that AES-GCM lacks key commitment and can yield a single ciphertext that verifies under two different keys. At USENIX Security 2022, Ange Albertini, Thai Duong, Shay Gueron, Stefan Kölbl, Atul Luykx, and Sophie Schmieg paired that GF(2^128) algebraic freedom with Mitra-style byte layouts, producing single AES-GCM ciphertexts that decrypt cleanly into entirely different file formats—such as a benign decoy under one key and a distinct PDF, PE, or DICOM payload under another."
+    ]
+  },
+  "relatedIds": [
+    "android-master-key",
+    "asn1-x509",
+    "dangerzone",
+    "farbfeld"
+  ],
+  "securityAndHardening": {
+    "heading": "Real-World Impact & Defenses",
+    "intro": "Binary polyglots and non-committing AEAD ciphertexts break the core security invariant that inspection and consumption observe the same object—undermining magic-byte upload filters, end-to-end encrypted abuse reporting, and cloud envelope encryption.",
+    "mitigations": [
+      {
+        "detail": "Adopt natively key-committing AEAD algorithm suites (as deployed in AWS Encryption SDK 2.0.0+) or prepend 256 zero bits to plaintexts prior to AES-GCM encryption and verify all 256 leading zeros on decryption, raising multi-key collision complexity to 2^128 by the birthday bound.",
+        "layer": "CRYPTO",
+        "name": "Key-Committing AEAD & 256-Bit Zero-Prefix Padding"
+      },
+      {
+        "detail": "Pass untrusted user uploads through a sandboxed Content Disarm & Reconstruction (CDR) pipeline that decodes documents or images into raw canonical data (such as flat pixel buffers) and re-encodes them, erasing ancillary chunks, cavities, unreferenced streams, and appended Stack payloads.",
+        "layer": "PARSER",
+        "name": "Canonical Re-Encoding & CDR Pipelines"
+      },
+      {
+        "detail": "Require file signatures strictly at byte offset 0, reject unknown or non-standard metadata chunks in high-assurance pipelines, and treat any trailing bytes after logical EOF markers (such as PNG IEND or PDF %%EOF) as a hard parse error rather than ignorable padding.",
+        "layer": "SPEC",
+        "name": "Strict Grammar & Trailing-Byte Rejection"
+      },
+      {
+        "detail": "Bind explicit key identifiers and usage context into authenticated headers and avoid trial-decrypting a single ciphertext across multiple candidate keys during key rotation or multi-recipient delivery, eliminating cross-key interpretation branching.",
+        "layer": "PROTOCOL",
+        "name": "Single-Key Context Binding & No Trial Decryption"
+      }
+    ],
+    "realWorldImpact": [
+      "CRYPTO 2018 — Invisible Salamanders (Dodis, Grubbs, Ristenpart, Woodage): Demonstrated that AES-GCM's lack of key commitment broke Facebook's encrypted attachment message-franking scheme, allowing a malicious sender to craft one ciphertext that decrypted differently for the recipient versus the content-moderation verifier; motivated Compactly Committing AEAD (\"Encryptment\").",
+      "AWS Encryption SDK Key-Commitment Vulnerability (CVE-2020-8897, patched in v2.0.0): Showed that multi-recipient envelope encryption over non-committing AEAD modes allowed ciphertext ambiguity across keys; AWS remediated the flaw in SDK version 2.0.0 by introducing mandatory key-committing message formats.",
+      "USENIX Security 2022 — Multi-Key AES-GCM File Polyglots (Albertini, Duong, Gueron, Kölbl, Luykx, Schmieg): Combined Mitra-style disjoint format layouts with GF(2^128) GHASH fixup blocks to build single ciphertexts decrypting cleanly into distinct PDF, PE, and DICOM files across keys, demonstrating risks in cloud KMS envelope encryption, key rotation, and Subscribe with Google."
+    ]
+  },
+  "subtitle": "How Ange Albertini’s Mitra automates multi-format binary polyglots—and how GF(2^128) GHASH linear algebra extends parser differentials into dual-key AES-GCM ciphertexts."
+}

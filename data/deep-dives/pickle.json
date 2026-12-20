@@ -1,0 +1,382 @@
+{
+  "architecture": {
+    "heading": "The Pickle Machine (PM) Architecture",
+    "intro": "Python's pickle module implements an explicit, documented bytecode virtual machine—the Pickle Machine—inspectable with the standard library's pickletools module. Across protocols 0 through 5, its 68 opcodes expose two storage structures (a value stack and a memo table) plus host-interpreter hooks that bridge passive data reconstruction into live callable execution.",
+    "isaTable": {
+      "headers": [
+        "Primitive",
+        "Host Mechanism",
+        "How It Works"
+      ],
+      "rows": [
+        [
+          "Instruction Stream & Clock",
+          "Unpickler.load() / pickle.loads() sequential dispatch",
+          "Reads one opcode byte at a time (68 opcodes across protocols 0–5) from a linear byte stream until encountering STOP (0x2e), optionally buffered inside Protocol 4 FRAME windows."
+        ],
+        [
+          "Operand Stack & Call Frames",
+          "Value stack + MARK (0x28) sentinel",
+          "Pushes literals, containers, callables, and argument tuples; MARK places a frame delimiter so opcodes like TUPLE, LIST, DICT, and APPENDS can pop variable-length slices."
+        ],
+        [
+          "Registers / Shared Memory",
+          "Memo dictionary (PUT, BINPUT, MEMOIZE / GET, BINGET)",
+          "Maps integer indices to previously constructed Python objects, enabling shared references in DAGs, cyclic object graphs, and reuse of resolved callables across steps."
+        ],
+        [
+          "Symbol / Callable Resolution",
+          "GLOBAL (0x63) & STACK_GLOBAL (0x93)",
+          "Invokes Unpickler.find_class(module, name) to import a module and fetch an attribute. GLOBAL reads literal names from the stream, whereas STACK_GLOBAL pops dynamically constructed strings from the stack."
+        ],
+        [
+          "Function & Constructor Call",
+          "REDUCE (0x52), NEWOBJ (0x81), NEWOBJ_EX (0x92), INST, OBJ",
+          "Pops a callable and an argument tuple (or kwargs) from the stack, executes the Python callable inside the host interpreter, and pushes the return value back onto the stack."
+        ],
+        [
+          "Object State Mutation",
+          "BUILD (0x62)",
+          "Pops a state descriptor and target object, calling object.__setstate__(state) if defined or merging state mappings directly into the instance's __dict__ and slot attributes."
+        ]
+      ]
+    }
+  },
+  "id": "pickle",
+  "kicker": "Deep-Dive Chapter · Deserialization Virtual Machines",
+  "lab": {
+    "description": "Step through the Pickle Machine's value stack, memo table, and Unpickler.find_class() policy on two conceptual Protocol 4 bytecode streams. Toggle between Baseline pickle.loads() and Hardened RestrictedUnpickler / weights_only=True mode to see exactly where allowlist validation halts unintended callable resolution before execution.",
+    "stepperConfig": {
+      "modeLabel": "Unpickler Policy",
+      "modes": [
+        {
+          "id": "baseline",
+          "label": "Baseline pickle.loads() (Unrestricted find_class)"
+        },
+        {
+          "id": "hardened",
+          "label": "Hardened RestrictedUnpickler (Tensor / Data Allowlist)"
+        }
+      ],
+      "presets": [
+        {
+          "id": "proto4-constructor-reduce",
+          "name": "Protocol 4 Constructor Invocation (STACK_GLOBAL + REDUCE)",
+          "steps": [
+            {
+              "detail": "Unpickler parses the Protocol 4 header (0x80 0x04) and Protocol 4 framing header (0x95), initializing an empty value stack and memo table.",
+              "kind": "read",
+              "op": "PROTO 4 · FRAME 34",
+              "state": [
+                {
+                  "note": "Protocol 4 (PEP 3154) framing enabled",
+                  "slot": "Stream Header",
+                  "value": "PROTO 4, FRAME 34"
+                },
+                {
+                  "note": "No objects pushed yet",
+                  "slot": "Value Stack",
+                  "value": "[]"
+                },
+                {
+                  "note": "Empty reference dictionary",
+                  "slot": "Memo Table",
+                  "value": "{}"
+                },
+                {
+                  "note": "Awaiting first symbol lookup",
+                  "slot": "find_class() Gate",
+                  "value": "IDLE"
+                }
+              ]
+            },
+            {
+              "detail": "Two SHORT_BINUNICODE opcodes push the module name 'decimal' and symbol name 'Decimal' onto the stack; MEMOIZE caches both strings in memo[0] and memo[1].",
+              "kind": "write",
+              "op": "SHORT_BINUNICODE 'decimal', 'Decimal' · MEMOIZE",
+              "state": [
+                {
+                  "note": "Two string operands staged for STACK_GLOBAL",
+                  "slot": "Value Stack",
+                  "value": "['decimal', 'Decimal']"
+                },
+                {
+                  "note": "Strings cached for potential later BINGET reuse",
+                  "slot": "Memo Table",
+                  "value": "{0: 'decimal', 1: 'Decimal'}"
+                },
+                {
+                  "note": "No module imported yet; purely passive data pushes",
+                  "slot": "find_class() Gate",
+                  "value": "IDLE"
+                }
+              ]
+            },
+            {
+              "detail": "STACK_GLOBAL (0x93) pops 'Decimal' and 'decimal' and calls Unpickler.find_class('decimal', 'Decimal'), importing the module and pushing the callable class onto the stack.",
+              "hardenedAbort": "BLOCKED by RestrictedUnpickler.find_class(): ('decimal', 'Decimal') is outside the strict tensor/data-only allowlist (UnpicklingError raised before import or invocation).",
+              "kind": "control",
+              "op": "STACK_GLOBAL (0x93) · MEMOIZE",
+              "state": [
+                {
+                  "note": "Live Python callable placed onto the value stack",
+                  "slot": "Value Stack",
+                  "value": "[<class 'decimal.Decimal'>]"
+                },
+                {
+                  "note": "Callable reference stored in memo[2]",
+                  "slot": "Memo Table",
+                  "value": "{0: 'decimal', 1: 'Decimal', 2: decimal.Decimal}"
+                },
+                {
+                  "note": "Baseline Unpickler permits arbitrary importable symbols",
+                  "slot": "find_class() Gate",
+                  "value": "ALLOWED: decimal.Decimal"
+                }
+              ]
+            },
+            {
+              "detail": "SHORT_BINUNICODE pushes '3.14' and TUPLE1 wraps it into ('3.14',). REDUCE (0x52) then pops both the argument tuple and callable and executes decimal.Decimal('3.14') in the host Python runtime.",
+              "kind": "compute",
+              "op": "SHORT_BINUNICODE '3.14' · TUPLE1 · REDUCE (0x52)",
+              "state": [
+                {
+                  "note": "Callable executed; constructed instance sits on stack",
+                  "slot": "Value Stack",
+                  "value": "[Decimal('3.14')]"
+                },
+                {
+                  "note": "Argument tuple and result memoized",
+                  "slot": "Memo Table",
+                  "value": "{..., 4: ('3.14',), 5: Decimal('3.14')}"
+                },
+                {
+                  "note": "Host Python execution occurred during deserialization",
+                  "slot": "find_class() Gate",
+                  "value": "INVOKED: Decimal('3.14')"
+                }
+              ]
+            },
+            {
+              "detail": "STOP (0x2e) terminates the Pickle Machine and pops the top stack item as the return value of pickle.loads().",
+              "kind": "read",
+              "op": "STOP (0x2e)",
+              "state": [
+                {
+                  "note": "Value returned to caller of pickle.loads()",
+                  "slot": "Return Value",
+                  "value": "Decimal('3.14')"
+                },
+                {
+                  "note": "Stack drained on clean halt",
+                  "slot": "Value Stack",
+                  "value": "[]"
+                },
+                {
+                  "note": "Execution completed without error",
+                  "slot": "VM Status",
+                  "value": "HALTED (STOP)"
+                }
+              ]
+            }
+          ],
+          "summary": "Demonstrates how even benign Protocol 4 object serialization resolves and invokes a live Python callable via STACK_GLOBAL and REDUCE—and how a strict data-only allowlist intercepts non-allowlisted imports."
+        },
+        {
+          "id": "memo-chaining-build-boundary",
+          "name": "Dynamic Resolution, Memo Reuse & State Mutation (BUILD)",
+          "steps": [
+            {
+              "detail": "Protocol 4 stream opens and stages an abstract unallowlisted module/symbol pair ('external_pkg', 'untrusted_factory') as ordinary string literals on the stack—invisible to naive Protocol 0 GLOBAL text scanners.",
+              "kind": "write",
+              "op": "PROTO 4 · SHORT_BINUNICODE 'external_pkg', 'untrusted_factory'",
+              "state": [
+                {
+                  "note": "Module and attribute names staged dynamically on stack",
+                  "slot": "Value Stack",
+                  "value": "['external_pkg', 'untrusted_factory']"
+                },
+                {
+                  "note": "Strings memoized under indices 0 and 1",
+                  "slot": "Memo Table",
+                  "value": "{0: 'external_pkg', 1: 'untrusted_factory'}"
+                },
+                {
+                  "note": "No callable resolved yet; byte stream looks like plain strings",
+                  "slot": "find_class() Gate",
+                  "value": "IDLE"
+                }
+              ]
+            },
+            {
+              "detail": "STACK_GLOBAL (0x93) pops the two strings and calls find_class('external_pkg', 'untrusted_factory'). In baseline mode, the interpreter imports the module and returns any top-level callable or class.",
+              "hardenedAbort": "BLOCKED by RestrictedUnpickler / weights_only=True: ('external_pkg', 'untrusted_factory') is not in SAFE_GLOBALS. Deserialization aborts with UnpicklingError before importing the module.",
+              "kind": "control",
+              "op": "STACK_GLOBAL (0x93) · MEMOIZE (as 2)",
+              "state": [
+                {
+                  "note": "Resolved host callable pushed to stack",
+                  "slot": "Value Stack",
+                  "value": "[<callable external_pkg.untrusted_factory>]"
+                },
+                {
+                  "note": "Cached in memo[2] for repeated invocation via BINGET 2",
+                  "slot": "Memo Table",
+                  "value": "{..., 2: untrusted_factory}"
+                },
+                {
+                  "note": "Unrestricted lookup crosses data-to-code boundary",
+                  "slot": "find_class() Gate",
+                  "value": "RESOLVED: external_pkg.untrusted_factory"
+                }
+              ]
+            },
+            {
+              "detail": "EMPTY_TUPLE and REDUCE (0x52) invoke the resolved callable to produce a mutable target instance, which is cached in memo[3] so subsequent instructions can operate on it.",
+              "kind": "compute",
+              "op": "EMPTY_TUPLE · REDUCE (0x52) · MEMOIZE (as 3)",
+              "state": [
+                {
+                  "note": "Constructed instance awaiting state initialization",
+                  "slot": "Value Stack",
+                  "value": "[<Instance obj@memo3>]"
+                },
+                {
+                  "note": "Object handle saved at index 3",
+                  "slot": "Memo Table",
+                  "value": "{..., 3: <Instance obj@memo3>}"
+                },
+                {
+                  "note": "Host constructor side effects already occurred",
+                  "slot": "find_class() Gate",
+                  "value": "EXECUTED: untrusted_factory()"
+                }
+              ]
+            },
+            {
+              "detail": "A dictionary of attribute assignments (e.g., {'hook': <memo[2]>}) is pushed onto the stack above the instance, then BUILD (0x62) invokes obj.__setstate__(state) or updates obj.__dict__ directly.",
+              "hardenedAbort": "BLOCKED by Static Bytecode Policy: BUILD state mutation targeting custom __setstate__ or callable-valued attributes is disallowed in hardened data-only mode.",
+              "kind": "write",
+              "op": "EMPTY_DICT · SETITEM · BUILD (0x62)",
+              "state": [
+                {
+                  "note": "Instance state mutated in place via __setstate__ / __dict__",
+                  "slot": "Value Stack",
+                  "value": "[<Instance obj@memo3 (mutated)>]"
+                },
+                {
+                  "note": "Memo entry reflects mutated object state",
+                  "slot": "Memo Table",
+                  "value": "{..., 3: <Instance obj@memo3 (mutated)>}"
+                },
+                {
+                  "note": "State-mutation hook triggered inside deserialization",
+                  "slot": "Host Effect",
+                  "value": "__setstate__ / __dict__ updated"
+                }
+              ]
+            },
+            {
+              "detail": "STOP (0x2e) finishes the stream and hands the mutated object back to the caller, completing a multi-step host-runtime computation encoded entirely inside a passive-looking .pkl file.",
+              "kind": "read",
+              "op": "STOP (0x2e)",
+              "state": [
+                {
+                  "note": "Mutated object returned to application code",
+                  "slot": "Return Value",
+                  "value": "<Instance obj@memo3 (mutated)>"
+                },
+                {
+                  "note": "Stack empty after return",
+                  "slot": "Value Stack",
+                  "value": "[]"
+                },
+                {
+                  "note": "Baseline finished; hardened mode aborted at Step 2",
+                  "slot": "VM Status",
+                  "value": "HALTED (STOP)"
+                }
+              ]
+            }
+          ],
+          "summary": "Illustrates how Protocol 4 STACK_GLOBAL, memo reuse, and BUILD state mutation chain host callables inside a straight-line stream, and how allowlisted find_class() checks block unauthorized resolution."
+        }
+      ]
+    },
+    "title": "Pickle Machine Stack & Memo Trace Stepper",
+    "type": "stepper"
+  },
+  "mechanics": {
+    "heading": "Step-by-Step Mechanics & Formal Boundaries",
+    "subsections": [
+      {
+        "body": "The Pickle Machine operates over a linear opcode stream with two runtime structures: a LIFO value stack and an integer-indexed memo dictionary. Container opcodes use MARK ('(') as a dynamic frame boundary so arbitrarily sized tuples, lists, and dictionaries can be assembled without fixed-arity limits. Memo opcodes (PUT/BINPUT/MEMOIZE to write, GET/BINGET to read) turn a tree-structured byte stream into an arbitrary directed graph, preserving shared object identity and cyclic references. Across five decades of Python evolution, the ISA expanded to 68 opcodes across protocols 0–5: Protocol 0 (1995) used printable ASCII; Protocol 1 added compact binary encodings; Protocol 2 (PEP 307, Python 2.3) introduced the explicit PROTO header and NEWOBJ for new-style classes; Protocol 3 (Python 3.0) added native bytes support; Protocol 4 (PEP 3154, Python 3.4) introduced FRAME buffering, objects exceeding 4 GiB, MEMOIZE, and STACK_GLOBAL; and Protocol 5 (PEP 574, Python 3.8) added NEXT_BUFFER and READONLY_BUFFER for zero-copy out-of-band PickleBuffer transfers.",
+        "code": "+----------------------------------------------------------------------+\n|                        Pickle Machine Runtime                        |\n+----------------------------------------------------------------------+\n| Bytecode Stream (Protocols 0-5, 68 opcodes)                          |\n|   PROTO -> FRAME -> literals / STACK_GLOBAL / REDUCE / BUILD -> STOP |\n+-------------------+---------------------------+----------------------+\n                    |                           |\n                    v                           v\n      +---------------------------+   +---------------------------+\n      |        Value Stack        |   |        Memo Table         |\n      |  [MARK, callable, args]   |<->|  { 0: 'mod', 1: 'fn', … } |\n      +-------------+-------------+   +---------------------------+\n                    |\n                    | GLOBAL / STACK_GLOBAL -> find_class(mod, name)\n                    | REDUCE / NEWOBJ / BUILD -> invoke host Python\n                    v\n      +---------------------------------------------------------+\n      |        Host Python Interpreter (Turing-Complete)        |\n      +---------------------------------------------------------+",
+        "title": "1. The Pickle Machine: Stack, Memo, and Protocols 0–5"
+      },
+      {
+        "body": "From a formal language-theoretic perspective, the Pickle Machine exhibits a striking computational discontinuity. Examined in isolation, its 68-opcode ISA contains no conditional branch instruction and no backward jump; every opcode advances the program counter strictly forward through the byte stream until STOP is reached. A pure subset restricted to literal pushes, container builders, and memo references is strictly terminating and non-Turing-complete—merely a straight-line DAG builder. The weird-machine threshold is crossed the moment object-reconstruction opcodes (GLOBAL, STACK_GLOBAL, REDUCE, BUILD, NEWOBJ, NEWOBJ_EX, INST, OBJ) bridge the stack machine into the host Python interpreter. Because find_class(module, name) can resolve arbitrary importable callables and REDUCE invokes them with attacker-supplied arguments, a single straight-line pickle stream can bootstrap any computation expressible in Python—collapsing the LangSec boundary between input validation and program execution.",
+        "title": "2. Straight-Line Bytecode Meets a Turing-Complete Host"
+      },
+      {
+        "body": "Because pickle streams are executable bytecode rather than declarative schemas, naive byte-signature scanning fails to reliably detect unsafe payloads. Protocol 4's STACK_GLOBAL allows module and attribute identifiers to be pushed onto the stack dynamically rather than appearing as literal ASCII lines, while memo opcodes can cache and alias callables across separate frames. In machine learning ecosystems, PyTorch .pt and .pth checkpoints commonly store pickle bytecode (such as data.pkl) alongside raw tensor binaries inside a ZIP archive, hiding an active VM inside what users treat as passive model weights. Static inspection tools such as pickletools.dis() and Trail of Bits' Fickling lift pickle bytecode into human-readable traces or Python ASTs without executing the stream, while custom Unpickler subclasses override find_class() to enforce strict module/symbol allowlists. Yet because allowing even a few reflective Python callables (such as getattr or module importers) can re-open transitive reachability, sound defense requires replacing pickle entirely with non-executable data formats wherever untrusted artifacts cross a trust boundary.",
+        "code": "import pickle\n\n# Conceptual LangSec boundary: restrict find_class() to an explicit allowlist.\n# Even safer: replace pickle with a non-executable format (safetensors, JSON, Protobuf).\nSAFE_GLOBALS = {\n    (\"collections\", \"OrderedDict\"),\n}\n\nclass RestrictedUnpickler(pickle.Unpickler):\n    def find_class(self, module: str, name: str):\n        if (module, name) in SAFE_GLOBALS:\n            return super().find_class(module, name)\n        raise pickle.UnpicklingError(\n            f\"Disallowed global reference: {module}.{name}\"\n        )",
+        "title": "3. Obfuscation, ML Checkpoints, and Static Verification Limits"
+      }
+    ]
+  },
+  "originStory": {
+    "callout": {
+      "body": "Most serialization formats define a grammar for passive data; pickle defines an executable instruction set for reconstructing arbitrary Python object graphs. Because opcodes like GLOBAL, STACK_GLOBAL, REDUCE, and BUILD import and invoke live Python callables during parsing, calling pickle.loads() on untrusted bytes is formally equivalent to executing untrusted code.",
+      "title": "The Weird-Machine Threshold"
+    },
+    "codeExample": {
+      "caption": "Genuine Python 3 Protocol 4 disassembly (via pickletools.dis) of benign complex(1.0, 2.0): even a built-in numeric value is reconstructed by resolving and invoking a live Python callable.",
+      "code": "    0: \\x80 PROTO      4                 # Declare Protocol 4 (PEP 3154)\n    2: \\x95 FRAME      46                # Framing window (46 bytes)\n   11: \\x8c SHORT_BINUNICODE 'builtins'  # Push module name\n   21: \\x94 MEMOIZE    (as 0)            # Cache 'builtins' in memo[0]\n   22: \\x8c SHORT_BINUNICODE 'complex'   # Push callable name\n   31: \\x94 MEMOIZE    (as 1)            # Cache 'complex' in memo[1]\n   32: \\x93 STACK_GLOBAL                 # find_class('builtins', 'complex')\n   33: \\x94 MEMOIZE    (as 2)            # Cache callable in memo[2]\n   34: G    BINFLOAT   1.0               # Push positional arg 1\n   43: G    BINFLOAT   2.0               # Push positional arg 2\n   52: \\x86 TUPLE2                       # Pack args into (1.0, 2.0)\n   53: \\x94 MEMOIZE    (as 3)            # Cache arg tuple in memo[3]\n   54: R    REDUCE                       # Invoke builtins.complex(1.0, 2.0)\n   55: \\x94 MEMOIZE    (as 4)            # Cache result in memo[4]\n   56: .    STOP                         # Pop and return complex(1, 2)"
+    },
+    "heading": "Why a Data Serializer Became a Bytecode Virtual Machine",
+    "paragraphs": [
+      "Python's pickle module was introduced in 1995 (Python 1.2) by Guido van Rossum and the Python Software Foundation to solve a practical systems problem: persisting arbitrary in-memory Python object graphs—including shared references, cyclic containers, and user-defined class instances—to disk or across processes without requiring developers to hand-write a schema for every type. Rather than designing a passive tree format like JSON, Python's designers modeled serialization as a compact program for a built-in stack virtual machine, the Pickle Machine, whose instructions replay the exact steps needed to rebuild each object in memory.",
+      "To support custom classes whose constructors enforce invariants or require specific initialization arguments, pickle introduced the __reduce__ protocol and object-construction opcodes such as GLOBAL, REDUCE, and BUILD. During deserialization, the Pickle Machine does not merely fill passive structs; it resolves named Python callables via Unpickler.find_class(module, name), invokes them with arguments assembled on its stack, and mutates object state via __setstate__ or attribute updates. Later revisions—including Protocol 2 (PEP 307 in Python 2.3), Protocol 4 (PEP 3154 in Python 3.4), and Protocol 5 (PEP 574 in Python 3.8)—expanded this virtual machine to 68 opcodes with framing, STACK_GLOBAL dynamic resolution, and zero-copy out-of-band buffers.",
+      "Python's official documentation explicitly warns that pickle is not secure and that untrusted pickle streams must never be loaded. Yet because pickle is built into the standard library and transparently serializes complex scientific and numerical structures, it became the de facto persistence layer across data-science and machine-learning ecosystems—most notably inside PyTorch .pt/.pth/.pkl model checkpoints—turning an internal developer convenience into one of the highest-impact deserialization weird machines in modern software supply chains."
+    ]
+  },
+  "relatedIds": [
+    "ysoserial",
+    "rarvm",
+    "ghostscript",
+    "ebpf"
+  ],
+  "securityAndHardening": {
+    "heading": "Real-World Impact & LangSec Hardening",
+    "intro": "Python's pickle VM illustrates a central Language-Theoretic Security lesson: when a file format embeds an open-ended callable-invocation engine, security boundaries cannot be retrofitted cleanly by ad-hoc denylists. Both historical security research and modern AI/ML ecosystem shifts demonstrate how the community has moved from permissive unpickling toward static inspection and strictly non-executable formats.",
+    "mitigations": [
+      {
+        "detail": "Eliminate the Pickle Machine at trust boundaries by storing model weights and structured data in strictly declarative, non-executable formats—such as Hugging Face safetensors (fixed JSON metadata header + raw byte slices), JSON, CBOR, or Protocol Buffers—whose parsers cannot invoke host callables.",
+        "layer": "SPEC",
+        "name": "Data-Only Serialization Formats (safetensors, JSON, Protobuf)"
+      },
+      {
+        "detail": "When loading legacy PyTorch checkpoints, enforce torch.load(..., weights_only=True) (the default starting in PyTorch 2.6) or subclass pickle.Unpickler to override find_class() with a minimal, closed allowlist of pure data constructors, rejecting all other module/symbol pairs with UnpicklingError.",
+        "layer": "PARSER",
+        "name": "Allowlisted Unpicklers & weights_only=True"
+      },
+      {
+        "detail": "Inspect untrusted .pkl streams and ZIP-wrapped ML archives offline using pickletools.dis() or static decompilers such as Trail of Bits' Fickling to lift opcodes into an inspectable AST and flag unexpected imports, dynamic STACK_GLOBAL usage, or non-tensor opcodes prior to ingestion.",
+        "layer": "STATIC ANALYSIS",
+        "name": "Pre-Load Bytecode Disassembly & AST Auditing (pickletools / Fickling)"
+      },
+      {
+        "detail": "If legacy workflows strictly require deserializing third-party pickled artifacts that cannot be converted to safetensors, perform conversion inside an ephemeral, network-isolated, unprivileged container or microVM, and export only verified numerical tensors across the trust boundary.",
+        "layer": "SANDBOX",
+        "name": "Isolated Format-Conversion Sandboxing"
+      }
+    ],
+    "realWorldImpact": [
+      "Marco Slaviero — \"Sour Pickles: A Serialised Exploitation Guide in One Part\" (Black Hat USA 2011): systematically documented the Pickle Virtual Machine (PVM) as a programmable bytecode architecture, demonstrating how hand-crafted opcode streams chain GLOBAL, REDUCE, BUILD, and memo slots to express arbitrary host computations during deserialization.",
+      "Evan Sultanik, Trail of Bits — \"Never a dill moment: Exploiting machine learning pickle files\" (March 2021): highlighted the systemic ML supply-chain exposure created by pickle-backed model formats (PyTorch checkpoints, joblib, dill) and released Fickling, an open-source static decompiler and safety analyzer for inspecting pickle bytecode without executing it.",
+      "AI/ML Ecosystem Shift to Safe Formats (2022–2025): Hugging Face introduced safetensors in 2022 as a strictly data-only, zero-copy alternative for storing model weights without executable bytecode, and PyTorch 2.6 (released January 2025) flipped torch.load() to default to weights_only=True to restrict unpickling to safe tensor-reconstruction globals."
+    ]
+  },
+  "subtitle": "Python's standard-library serialization format is not a passive data grammar but a 68-opcode stack virtual machine whose callable-resolution primitives bridge straight-line bytecode directly into Turing-complete host execution."
+}

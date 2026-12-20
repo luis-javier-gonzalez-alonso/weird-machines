@@ -1,0 +1,126 @@
+{
+  "architecture": {
+    "heading": "The Weird ISA: Raster Buffers as Registers and Gates",
+    "intro": "An SVG <filter> element specifies a directed acyclic dataflow graph over 4-channel RGBA raster buffers. Although specified for image styling, its primitives map directly onto the components of a combinational digital-logic circuit, with named buffers acting as static single-assignment (SSA) bit-vectors and chained primitives acting as an unrolled logic pipeline.",
+    "isaTable": {
+      "headers": [
+        "Primitive",
+        "Host Mechanism",
+        "How It Works"
+      ],
+      "rows": [
+        [
+          "Bit-Vector Registers",
+          "Named RGBA buffers (result=\"...\", in=\"...\")",
+          "Each filter primitive writes an intermediate pixel grid that downstream primitives reference by name, forming immutable 4-channel (R, G, B, A) register wires."
+        ],
+        [
+          "Neighborhood Bit-Packer",
+          "<feConvolveMatrix>",
+          "Evaluates a weighted sum over a local pixel stencil using a 180°-flipped kernelMatrix divided by divisor; e.g., kernelMatrix=\"1 2 4\" with divisor=\"7\" encodes (L, M, R) as (4·L + 2·M + 1·R) / 7."
+        ],
+        [
+          "Arbitrary Truth-Table LUT",
+          "<feComponentTransfer> (type=\"discrete\")",
+          "Partitions the normalized [0, 1] channel range into n equal intervals [k/n, (k+1)/n) and outputs tableValues[k], implementing any Boolean truth table or 1D cellular-automaton rule."
+        ],
+        [
+          "Cross-Channel Affine Wiring",
+          "<feColorMatrix type=\"matrix\">",
+          "Applies a 5×4 affine transformation across (R, G, B, A, 1) per pixel, allowing circuits to route signals between color planes, sum channels, or inject constant biases."
+        ],
+        [
+          "Two-Input Gates & Routing",
+          "<feComposite>, <feBlend>, <feOffset>",
+          "Shifts bitfields spatially with <feOffset> and merges two named buffers (in and in2) via Porter-Duff, arithmetic, or blend modes to realize AND, OR, XOR, and conditional masking."
+        ],
+        [
+          "Unrolled Clock / Step Depth",
+          "Sequential <filter> DAG stages",
+          "Because SVG filter graphs forbid cyclic feedback edges, multi-step computation is unrolled statically by repeating filter stages in markup, bounding execution to a fixed depth."
+        ]
+      ]
+    }
+  },
+  "id": "svg-filters",
+  "kicker": "Deep-Dive Chapter · Images & Media · Declarative Compositor Circuits",
+  "lab": {
+    "description": "Toggle an 8-bit input row and switch between native browser-rendered SVG filter presets—Rule 110 LUT, Rule 90 (XOR), and Boolean NOT—executed directly by your browser's <feConvolveMatrix> and <feComponentTransfer> compositor pipeline with zero JavaScript math.",
+    "labKey": "svgFilters",
+    "title": "Live SVG Filter Circuit & Rule 110 Lab",
+    "type": "custom"
+  },
+  "mechanics": {
+    "heading": "Computational Model, Unrolling Boundaries, and Cross-Origin Semantics",
+    "subsections": [
+      {
+        "body": "In W3C SVG 1.1 (§15.13), <feConvolveMatrix> applies its kernelMatrix in reversed (180°-rotated) order relative to the source pixel neighborhood. Consequently, a 1×3 kernel with kernelMatrix=\"1 2 4\" and divisor=\"7\" multiplies the left neighbor L by 4, the center pixel M by 2, and the right neighbor R by 1, producing the normalized value k / 7 for the 3-bit integer k = 4·L + 2·M + R ∈ {0, …, 7}. Setting color-interpolation-filters=\"sRGB\" is critical: SVG defaults to linearRGB, whose gamma transfer curve would warp intermediate fractional values across bucket thresholds. In <feComponentTransfer>, an 8-entry type=\"discrete\" lookup table divides [0, 1) into 8 equal buckets [k/8, (k+1)/8) and assigns C = 1.0 to bucket 7. Because k/8 ≤ k/7 < (k+1)/8 holds strictly for every 0 ≤ k ≤ 6 (and 7/7 = 1.0 maps to k = 7), every 3-bit neighborhood maps bijectively onto its corresponding entry in tableValues=\"0 1 1 1 0 1 1 0\"—computing a full parallel row of Rule 110 in two declarative primitives.",
+        "code": "Neighborhood (L M R) -> k = 4L+2M+R -> k/7    -> Bucket [k/8, (k+1)/8) -> Rule 110\n0 0 0                -> 0           -> 0.000  -> [0.000, 0.125)        -> 0\n0 0 1                -> 1           -> 0.143  -> [0.125, 0.250)        -> 1\n0 1 0                -> 2           -> 0.286  -> [0.250, 0.375)        -> 1\n0 1 1                -> 3           -> 0.429  -> [0.375, 0.500)        -> 1\n1 0 0                -> 4           -> 0.571  -> [0.500, 0.625)        -> 0\n1 0 1                -> 5           -> 0.714  -> [0.625, 0.750)        -> 1\n1 1 0                -> 6           -> 0.857  -> [0.750, 0.875)        -> 1\n1 1 1                -> 7           -> 1.000  -> C = 1.0 (bucket 7)    -> 0",
+        "title": "Packing 3-Bit Neighborhoods into Discrete Lookup Tables"
+      },
+      {
+        "body": "In 2019, Tom P. Reichel's svg-is-turing-complete project demonstrated that chaining <feConvolveMatrix> and <feComponentTransfer> (paired with vertical row shifting and compositing) evaluates multiple generations of Rule 110 inside a static SVG document with zero JavaScript. From a formal computability perspective, however, a single static SVG filter pipeline is Bounded / Unrolled rather than truly Turing-complete. The W3C SVG filter specification defines a finite, acyclic dependency graph over fixed-dimension raster buffers with no native looping construct or dynamic feedback edge. Each generation must be explicitly unrolled as additional filter primitives (or nested elements) in the markup, making a fixed SVG document equivalent to a bounded-depth combinational circuit; arbitrary-length computation requires an external generator to emit a proportionally larger filter graph or an external host clock to feed outputs back as inputs.",
+        "code": "Static SVG Filter Pipeline (Unrolled DAG, Depth T):\n  [Row 0: Initial Tape]\n         │  <feConvolveMatrix> + <feComponentTransfer>\n         ▼\n  [Row 1: Gen t = 1] ──(<feOffset dy=\"1\"> + <feMerge>)──┐\n         │  <feConvolveMatrix> + <feComponentTransfer>  │\n         ▼                                              ▼\n  [Row 2: Gen t = 2] ────────────────────────────► [Space-Time Diagram]\n         ⋮  (Statically unrolled T times; no cyclic edges allowed)",
+        "title": "Unrolling Rule 110 and the Acyclic Depth Boundary"
+      },
+      {
+        "body": "From a Language-Theoretic Security (LangSec) standpoint, SVG filters become a high-impact browser weird machine whenever they cross a trust boundary—specifically when an attacker-controlled page applies CSS filter: url(#...) to an embedded cross-origin <iframe>. Even though the Same-Origin Policy blocks JavaScript from directly inspecting filtered pixels, the compositor still executes the attacker's pixel-level circuit over secret victim content. Historically, this enabled two distinct exploitation classes: (1) covert read oracles, where data-dependent render times (Stone 2013; Kotcher et al., ACM CCS 2013) or CPU cache access patterns on software filter fallbacks (Pixel Thief, USENIX Security 2024) leak pixel values across origins; and (2) visual logic-gate overlays, exemplified by Lyra Rebane's SVG clickjacking (2025), where chained <feBlend> and <feComposite> gates evaluate conditions directly on live iframe pixels to reshape what the user sees and clicks—executing interactive conditional UI logic without ever needing to read a pixel back into script.",
+        "title": "Crossing the Same-Origin Boundary: Covert Oracles and Visual Logic Gates"
+      }
+    ]
+  },
+  "originStory": {
+    "callout": {
+      "body": "Combining linear neighborhood weighted sums (<feConvolveMatrix>) or affine channel transforms (<feColorMatrix>) with non-linear step quantization (<feComponentTransfer type=\"discrete\">) turns a declarative image-styling DAG into a functionally complete Boolean circuit evaluator—bounded only by static filter-graph unrolling rather than by lack of logical expressiveness.",
+      "title": "The Weird-Machine Threshold"
+    },
+    "codeExample": {
+      "caption": "Minimal single-step Rule 110 circuit in declarative SVG (zero JavaScript)",
+      "code": "<filter id=\"rule110\" color-interpolation-filters=\"sRGB\">\n  <!-- Flipped 1x3 kernel computes (4*L + 2*M + 1*R) / 7 -->\n  <feConvolveMatrix order=\"3 1\" kernelMatrix=\"1 2 4\"\n                    divisor=\"7\" edgeMode=\"none\" preserveAlpha=\"true\"/>\n  <!-- 8-entry discrete LUT maps patterns 000..111 -> 0,1,1,1,0,1,1,0 -->\n  <feComponentTransfer>\n    <feFuncR type=\"discrete\" tableValues=\"0 1 1 1 0 1 1 0\"/>\n    <feFuncG type=\"discrete\" tableValues=\"0 1 1 1 0 1 1 0\"/>\n    <feFuncB type=\"discrete\" tableValues=\"0 1 1 1 0 1 1 0\"/>\n  </feComponentTransfer>\n</filter>"
+    },
+    "heading": "From Declarative Visual Effects to Raster-Buffer Circuits",
+    "paragraphs": [
+      "SVG 1.0 and 1.1—later factored into the W3C Filter Effects Module Level 1—introduced declarative <filter> pipelines so web authors could express drop shadows, blurs, bevels, and color grading directly in XML without shipping pre-rendered bitmaps or running procedural scripts. When CSS extended filter: url(#...) to arbitrary HTML elements, the browser's graphics compositor gained the ability to run author-supplied pixel-processing graphs over live DOM subtrees, including cross-origin <iframe> viewports.",
+      "Each filter primitive consumes one or two RGBA raster buffers (in, in2) and emits a named intermediate buffer (result=\"...\"). While individual primitives look like routine graphics operations, composing linear spatial kernels (<feConvolveMatrix>), 5×4 channel matrices (<feColorMatrix>), two-input compositing (<feComposite>, <feBlend>), and piecewise lookup tables (<feComponentTransfer>) inadvertently creates a general-purpose combinational logic substrate executed entirely inside the rendering engine.",
+      "This accidental computing power spans both formal computation theory and browser security. In 2019, Tom P. Reichel's svg-is-turing-complete project showed that a static, scriptless .svg file can evaluate Rule 110 purely through chained filters. In parallel, over a decade of browser security research—from Paul Stone (Black Hat 2013) and Robert Kotcher et al. (ACM CCS 2013) through Pixel Thief (O'Connell et al., USENIX Security 2024) and Lyra Rebane's SVG clickjacking (2025)—demonstrated that allowing untrusted filter circuits to operate over cross-origin pixels repeatedly erodes Same-Origin Policy isolation."
+    ]
+  },
+  "relatedIds": [
+    "html-css",
+    "jbig2",
+    "game-of-life",
+    "farbfeld"
+  ],
+  "securityAndHardening": {
+    "heading": "Real-World Impact & Defenses",
+    "intro": "Because browsers historically allowed untrusted origins to attach arbitrary SVG filter pipelines to cross-origin iframes and embedded assets, declarative pixel circuits have served as both microarchitectural side-channel amplifiers and zero-script UI-redressing engines for over a decade.",
+    "mitigations": [
+      {
+        "detail": "Send Content-Security-Policy: frame-ancestors 'none' (or a strict allowlist of trusted origins) alongside X-Frame-Options to prevent untrusted pages from embedding sensitive views inside iframes, eliminating cross-origin pixels as an input substrate for attacker-defined SVG filters.",
+        "layer": "HTTP / CSP",
+        "name": "Frame Ancestor Isolation (frame-ancestors / X-Frame-Options)"
+      },
+      {
+        "detail": "Implement SVG filter primitives without data-dependent branches or pixel-dependent memory access tables across both GPU and CPU software fallback paths, paired with timer coarsening and site-isolated rendering processes to block timing and cache side-channels.",
+        "layer": "BROWSER",
+        "name": "Constant-Time & Cache-Hardened Filter Kernels"
+      },
+      {
+        "detail": "Strip <filter>, <foreignObject>, and script/event primitives from untrusted user-supplied SVGs using an allowlist sanitizer such as DOMPurify, or rasterize untrusted SVGs inside an isolated sandbox into inert flat bitmap formats (such as PNG, QOI, or Farbfeld) prior to delivery.",
+        "layer": "SANITIZER",
+        "name": "Untrusted SVG Sanitization & Rasterization"
+      },
+      {
+        "detail": "Deploy strict Content Security Policy rules (restricting inline styles, untrusted SVG data URIs, and framing) while browser engines harden cross-origin compositing boundaries to limit or disable complex filter chains over cross-origin frames.",
+        "layer": "SPEC / POLICY",
+        "name": "Strict CSP & Cross-Origin Compositor Restrictions"
+      }
+    ],
+    "realWorldImpact": [
+      "Cross-Origin Pixel-Stealing Timing Attacks (2013): Paul Stone (Black Hat USA 2013, 'Pixel Perfect Timing Attacks with HTML5') and Robert Kotcher, Yutong Pei, Pranjal Jumde, and Collin Jackson (ACM CCS 2013, 'Cross-Origin Pixel Stealing: Timing Attacks Using CSS Filters') independently showed that pixel-dependent execution times in SVG/CSS filter primitives such as <feMorphology> enabled cross-origin text recovery and history sniffing via requestAnimationFrame timing.",
+      "Pixel Thief Cache Side-Channel Leakage (USENIX Security 2024): Sioli O'Connell, Lishay Aben Sour, Ron Magen, Daniel Genkin, Yossi Oren, Hovav Shacham, and Yuval Yarom bypassed prior constant-time filter fixes in Firefox and Chrome by inducing CPU software filter fallbacks and exploiting cache-based side-channels alongside high-resolution timer bypasses, leaking cross-origin text and browsing history at up to 267 bits per second.",
+      "Logic-Gate SVG Clickjacking (2025): Lyra Rebane ('SVG clickjacking', December 2025) demonstrated that chaining SVG filter primitives such as <feBlend> and <feComposite> over cross-origin iframes constructs functional Boolean logic gates inside the browser compositor, enabling dynamic, state-aware UI redressing and interactive data exfiltration sequences driven directly by victim pixels."
+    ]
+  },
+  "subtitle": "How declarative SVG image-filter graphs (<feConvolveMatrix>, <feColorMatrix>, and <feComponentTransfer>) turn intermediate RGBA buffers into unrolled Boolean circuits, zero-JS Rule 110 evaluators, and cross-origin browser side-channel primitives."
+}

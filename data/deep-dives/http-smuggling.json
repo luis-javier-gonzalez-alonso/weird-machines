@@ -1,0 +1,381 @@
+{
+  "architecture": {
+    "heading": "The Stream-Desync Architecture",
+    "intro": "HTTP Request Smuggling is not a Turing-complete virtual machine; it is a bounded parser-differential weird machine operating over a shared, persistent TCP byte stream. When an intermediary proxy and an origin server apply non-equivalent message-framing grammars to the same octet sequence, the persistent connection buffer acts as an unintended shared state tape that splices bytes from one client's message onto the next.",
+    "isaTable": {
+      "headers": [
+        "Primitive",
+        "Host Mechanism",
+        "How It Works"
+      ],
+      "rows": [
+        [
+          "Shared Tape (Memory)",
+          "Persistent back-end HTTP/1.1 keep-alive TCP receive buffer",
+          "Multiplexes sequential requests from distinct clients onto a single continuous octet stream without hard per-request transport boundaries."
+        ],
+        [
+          "Boundary Recognizer A (Front-End)",
+          "Reverse proxy, CDN, or load balancer HTTP framing parser",
+          "Determines where Request N ends using one framing rule (e.g., Content-Length or HTTP/2 binary DATA frame lengths) and forwards the bytes upstream."
+        ],
+        [
+          "Boundary Recognizer B (Back-End)",
+          "Origin web server or application gateway HTTP framing parser",
+          "Applies a conflicting framing rule (e.g., Transfer-Encoding: chunked) to the identical upstream octet stream, terminating Request N at a different offset."
+        ],
+        [
+          "Stream-Split Operator (Desync)",
+          "Ambiguous dual-header combinations (CL.TE, TE.CL, TE.TE) or H2-to-H1 translation",
+          "Leaves unconsumed trailing octets from Request N queued at the head of the TCP buffer, where Parser B interprets them as the start-line and headers of Request N+1."
+        ],
+        [
+          "Clock / Execution Step",
+          "Sequential pipelined or keep-alive request arrival on the reused connection",
+          "Each subsequent client request advances the back-end parser state machine, concatenating its bytes onto any stranded prefix and shifting the response-to-request queue."
+        ],
+        [
+          "Policy Differential Gate",
+          "Front-end WAF, cache-key normalizer, or access-control router",
+          "Evaluates security rules and cache keys against Parser A's message segmentation while the origin executes business logic against Parser B's re-segmented stream."
+        ]
+      ]
+    }
+  },
+  "id": "http-smuggling",
+  "kicker": "Deep-Dive Chapter · Protocols & Parser Differentials",
+  "lab": {
+    "description": "Step through how an ambiguous HTTP byte stream is segmented differently by a front-end proxy and back-end origin server over a shared keep-alive TCP connection. Toggle between Baseline (lenient HTTP/1.1 chaining) and Hardened (strict RFC 9112 validation and end-to-end HTTP/2) modes to observe exactly where modern protocol defenses halt the desynchronization.",
+    "stepperConfig": {
+      "modeLabel": "Parser & Transport Policy",
+      "modes": [
+        {
+          "id": "baseline",
+          "label": "Baseline (Lenient HTTP/1.1 Chain)"
+        },
+        {
+          "id": "hardened",
+          "label": "Hardened (RFC 9112 Strict / End-to-End HTTP/2)"
+        }
+      ],
+      "presets": [
+        {
+          "id": "cl-te-desync",
+          "name": "CL.TE Framing Divergence",
+          "steps": [
+            {
+              "detail": "A single HTTP/1.1 message containing both Content-Length and Transfer-Encoding: chunked arrives at the front-end reverse proxy over a persistent connection.",
+              "kind": "read",
+              "op": "INGEST_AMBIGUOUS_MSG",
+              "state": [
+                {
+                  "note": "Both fixed-length and chunked framing headers are present simultaneously",
+                  "slot": "Wire Headers",
+                  "value": "CL: 38 | TE: chunked"
+                },
+                {
+                  "note": "Contains chunk terminator followed by residual prefix octets",
+                  "slot": "Wire Body Layout",
+                  "value": "\"0\\\\r\\\\n\\\\r\\\\n\" + [PREFIX_33B]"
+                },
+                {
+                  "note": "Connection pool currently synchronized (0 leftover octets)",
+                  "slot": "Upstream TCP Buffer",
+                  "value": "EMPTY (offset 0)"
+                },
+                {
+                  "note": "Front-end and back-end request counters agree",
+                  "slot": "Queue Alignment",
+                  "value": "FE: 0 req | BE: 0 req"
+                }
+              ]
+            },
+            {
+              "detail": "The lenient front-end ignores Transfer-Encoding, trusts Content-Length: 38, and forwards all 38 body bytes as one intact request down the shared keep-alive socket.",
+              "hardenedAbort": "RFC 9112 §6.1 & §6.3 Enforcement: Front-end rejects any request carrying both Transfer-Encoding and Content-Length with 400 Bad Request and closes the TCP connection to prevent stream contamination.",
+              "kind": "compute",
+              "op": "FE_FRAME_BY_CL",
+              "state": [
+                {
+                  "note": "Front-end treats all 38 bytes as opaque body of Request #1",
+                  "slot": "FE Framing Decision",
+                  "value": "Content-Length = 38"
+                },
+                {
+                  "note": "Full byte sequence written to shared origin socket",
+                  "slot": "Upstream TCP Buffer",
+                  "value": "[REQ1_HDRS] 0\\\\r\\\\n\\\\r\\\\n [PREFIX_33B]"
+                },
+                {
+                  "note": "Front-end expects exactly 1 response from origin",
+                  "slot": "Queue Alignment",
+                  "value": "FE: 1 req | BE: pending"
+                }
+              ]
+            },
+            {
+              "detail": "The back-end origin prioritizes Transfer-Encoding: chunked per RFC precedence, terminates Request #1 immediately at the zero-length chunk (\"0\\\\r\\\\n\\\\r\\\\n\"), and leaves [PREFIX_33B] unread in the socket buffer.",
+              "kind": "write",
+              "op": "BE_SPLIT_ON_TE",
+              "state": [
+                {
+                  "note": "Origin halts Request #1 at chunk terminator (0 bytes consumed)",
+                  "slot": "BE Framing Decision",
+                  "value": "Transfer-Encoding: chunked"
+                },
+                {
+                  "note": "33 unconsumed octets remain queued at offset 0 for the next parse cycle",
+                  "slot": "Upstream TCP Buffer",
+                  "value": "[PREFIX_33B] (stranded)"
+                },
+                {
+                  "note": "Origin dispatches Response #1 while holding an incomplete Request #2 prefix",
+                  "slot": "Queue Alignment",
+                  "value": "FE: 1 req | BE: 1 done + partial #2"
+                }
+              ]
+            },
+            {
+              "detail": "A subsequent benign client request (Request #2) is routed by the front-end onto the same reused keep-alive connection and appended directly behind the stranded prefix bytes.",
+              "kind": "control",
+              "op": "NEXT_REQ_CONCAT",
+              "state": [
+                {
+                  "note": "Benign client request forwarded onto reused persistent socket",
+                  "slot": "Incoming Client Req",
+                  "value": "GET /public/status HTTP/1.1 ..."
+                },
+                {
+                  "note": "Back-end socket stream now begins with stranded prefix instead of Request #2 start-line",
+                  "slot": "Upstream TCP Buffer",
+                  "value": "[PREFIX_33B] + GET /public/status ..."
+                },
+                {
+                  "note": "Front-end believes Request #2 starts at \"GET /public/status\"",
+                  "slot": "Queue Alignment",
+                  "value": "FE: 2 req | BE: parsing spliced #2"
+                }
+              ]
+            },
+            {
+              "detail": "The back-end parses the spliced byte stream as a single re-framed request whose target and headers originate from the stranded prefix, demonstrating cross-request state contamination and response-queue drift.",
+              "kind": "compute",
+              "op": "DESYNC_BOUNDARY_SHIFT",
+              "state": [
+                {
+                  "note": "Origin routes based on prefix start-line; benign request becomes trailing data/headers",
+                  "slot": "BE Parsed Request #2",
+                  "value": "[PREFIX_START_LINE] (spliced)"
+                },
+                {
+                  "note": "Front-end pairs origin response with the wrong logical request context",
+                  "slot": "Semantic Divergence",
+                  "value": "WAF/Cache view != Origin view"
+                },
+                {
+                  "note": "Connection remains desynchronized until closed or reset",
+                  "slot": "Stream Integrity",
+                  "value": "DESYNCHRONIZED"
+                }
+              ]
+            }
+          ],
+          "summary": "Front-end segments by Content-Length while back-end segments by Transfer-Encoding: chunked, stranding trailing octets at the start of the next request on a shared keep-alive TCP socket."
+        },
+        {
+          "id": "h2-downgrade-desync",
+          "name": "H2.TE Protocol Downgrade",
+          "steps": [
+            {
+              "detail": "An edge CDN terminates an HTTP/2 client stream using explicit 24-bit binary DATA frame lengths, but the decoded HPACK header block includes a connection-specific transfer-encoding header.",
+              "kind": "read",
+              "op": "H2_BINARY_INGEST",
+              "state": [
+                {
+                  "note": "HTTP/2 binary framing explicitly bounds payload size without text delimiters",
+                  "slot": "H2 DATA Frame Len",
+                  "value": "38 octets (END_STREAM=1)"
+                },
+                {
+                  "note": "Connection-specific header prohibited in HTTP/2 under RFC 9113 §8.2.2",
+                  "slot": "HPACK Header Block",
+                  "value": ":method POST | transfer-encoding: chunked"
+                },
+                {
+                  "note": "Edge proxy configured to translate inbound H2 into upstream HTTP/1.1",
+                  "slot": "Upstream Transport",
+                  "value": "HTTP/1.1 Keep-Alive Pool"
+                }
+              ]
+            },
+            {
+              "detail": "Rather than rejecting the forbidden header, the edge proxy downgrades the binary HTTP/2 stream into HTTP/1.1 text syntax, emitting both a computed Content-Length and the forwarded Transfer-Encoding header.",
+              "hardenedAbort": "RFC 9113 §8.2.2 & End-to-End HTTP/2 Defense: Edge rejects the forbidden transfer-encoding header as a malformed stream (PROTOCOL_ERROR), and native upstream HTTP/2 eliminates text-based framing translation entirely.",
+              "kind": "compute",
+              "op": "H2_TO_H1_SERIALIZE",
+              "state": [
+                {
+                  "note": "Binary length boundary converted into conflicting text headers on upstream wire",
+                  "slot": "Downgraded H1 Wire",
+                  "value": "CL: 38 + TE: chunked"
+                },
+                {
+                  "note": "Serialized body placed on shared HTTP/1.1 origin socket",
+                  "slot": "Upstream TCP Buffer",
+                  "value": "0\\\\r\\\\n\\\\r\\\\n + [PREFIX_33B]"
+                },
+                {
+                  "note": "Edge tracks stream completion by H2 Stream ID #1",
+                  "slot": "Edge Stream State",
+                  "value": "H2 Stream #1 -> 1 H1 req"
+                }
+              ]
+            },
+            {
+              "detail": "The HTTP/1.1 origin honors Transfer-Encoding: chunked, finishes reading the downgraded message at the zero-length chunk, and retains the remaining octets in the upstream TCP buffer.",
+              "kind": "write",
+              "op": "ORIGIN_EARLY_TERMINATE",
+              "state": [
+                {
+                  "note": "Origin ignores derived Content-Length in favor of chunked framing",
+                  "slot": "Origin Parser State",
+                  "value": "Chunked EOF @ byte 5"
+                },
+                {
+                  "note": "Residual octets wait at the front of the pooled HTTP/1.1 socket",
+                  "slot": "Upstream TCP Buffer",
+                  "value": "[PREFIX_33B] (unconsumed)"
+                },
+                {
+                  "note": "Origin queues Response #1 while expecting the rest of a second HTTP/1.1 message",
+                  "slot": "Origin Queue State",
+                  "value": "1 complete | 1 partial pending"
+                }
+              ]
+            },
+            {
+              "detail": "A separate user's valid HTTP/2 request (Stream #3) is downgraded by the edge and transmitted over the same pooled HTTP/1.1 connection, colliding with the unconsumed bytes.",
+              "kind": "control",
+              "op": "POOL_MULTIPLEX_COLLISION",
+              "state": [
+                {
+                  "note": "Unrelated H2 stream mapped onto the contaminated upstream H1 socket",
+                  "slot": "H2 Stream #3 Input",
+                  "value": ":method GET | :path /account"
+                },
+                {
+                  "note": "Origin concatenates Stream #3 text serialization behind residual octets",
+                  "slot": "Upstream TCP Buffer",
+                  "value": "[PREFIX_33B] + GET /account HTTP/1.1"
+                },
+                {
+                  "note": "Edge expects Origin Response #2 to belong to H2 Stream #3",
+                  "slot": "Response Mapping",
+                  "value": "Stream #3 <- Misaligned Resp"
+                }
+              ]
+            },
+            {
+              "detail": "Because HTTP/2's unambiguous binary framing was discarded at the translation boundary, a single downgraded stream split into two upstream HTTP/1.1 messages, breaking per-stream isolation across users.",
+              "kind": "defense",
+              "op": "BOUNDARY_LOSS_SUMMARY",
+              "state": [
+                {
+                  "note": "Binary frame guarantees hold only when preserved end-to-end",
+                  "slot": "Root Cause",
+                  "value": "Lossy H2 -> H1.1 Downgrade"
+                },
+                {
+                  "note": "Eliminating upstream HTTP/1.1 removes text-framing ambiguity completely",
+                  "slot": "Structural Fix",
+                  "value": "End-to-End HTTP/2 or HTTP/3"
+                },
+                {
+                  "note": "RFC 9113 strict header validation blocks connection-specific headers at ingress",
+                  "slot": "Ingress Gate",
+                  "value": "Reject TE -> RST_STREAM"
+                }
+              ]
+            }
+          ],
+          "summary": "An edge proxy terminates unambiguous binary HTTP/2 framing but downgrades traffic to upstream HTTP/1.1 without stripping forbidden headers, recreating a CL.TE split behind an HTTP/2 facade."
+        }
+      ]
+    },
+    "title": "Front-End vs. Back-End HTTP Stream Desync Simulator",
+    "type": "stepper"
+  },
+  "mechanics": {
+    "heading": "Step-by-Step Mechanics & Protocol Boundaries",
+    "subsections": [
+      {
+        "body": "In HTTP/1.1 (RFC 9112), message boundaries on a persistent TCP connection are not encoded in a single canonical binary length field; instead, receivers infer message length from text headers—primarily Content-Length (fixed decimal octet count) and Transfer-Encoding: chunked (self-delimiting hexadecimal chunk headers ending in a zero-length chunk). A parser differential arises whenever two chained intermediaries assign different interpretations to the same ambiguous byte stream. In a CL.TE desync, the front-end proxy segments by Content-Length while the back-end server honors Transfer-Encoding, terminating the first message early at a zero-length chunk and stranding trailing bytes in the TCP buffer. In a TE.CL desync, the roles reverse: the front-end terminates on a chunked boundary while the back-end reads a shorter Content-Length, again leaving unconsumed octets queued for the next parse cycle. In TE.TE variants, both parsers support Transfer-Encoding, but subtle lexical deviations—such as header-name whitespace, line-folding edge cases, or duplicate header handling—cause one parser to ignore the header and fall back to Content-Length while the other still treats the body as chunked.",
+        "code": "TCP Byte Stream (Shared Keep-Alive Socket)\n┌──────────────────────┬───────────┬──────────────────────────┬─────────────────────┐\n│ Req 1 Headers        │ \"0\\r\\n\\r\\n\"│ Residual Prefix Octets   │ Req 2 (Next Client) │\n│ CL: N | TE: chunked  │ (5 bytes) │ (N - 5 bytes)            │ GET /home HTTP/1.1  │\n└──────────────────────┴───────────┴──────────────────────────┴─────────────────────┘\n  ▲                                                           ▲\n  ├── Front-End (CL view): ─────────── Request 1 ────────────┤├── Request 2 ────────►\n  │\n  ├── Back-End  (TE view): ─ Req 1 ─┤├─────── Spliced Request 2 (Prefix + Req 2) ───►\n                                     ▲\n                              Boundary Divergence Offset",
+        "title": "1. Wire Framing & Parser Divergence (CL.TE, TE.CL, TE.TE)"
+      },
+      {
+        "body": "Modern edge infrastructure frequently accepts HTTP/2 from clients—where RFC 9113 replaces text delimiters with fixed 9-octet binary frame headers containing explicit 24-bit payload lengths and prohibits connection-specific headers such as Transfer-Encoding (Section 8.2.2)—yet downgrades those requests to HTTP/1.1 over pooled connections to origin servers. As James Kettle demonstrated in 2021 (\"HTTP/2: The Sequel is Always Worse\"), this translation boundary re-introduces classic text-framing ambiguity: if a proxy serializes an HTTP/2 stream into HTTP/1.1 while preserving a mismatched Content-Length (H2.CL) or passing through a forbidden Transfer-Encoding header (H2.TE), the binary framing guarantee evaporates at the origin hop. Subsequent research in 2022 (\"Browser-Powered Desync Attacks\") and 2025 (\"HTTP/1.1 Must Die: The Desync Endgame\") extended desynchronization even further—showing that single-origin servers can be desynchronized directly through a client browser's own HTTP/1.1 connection pool, and that early-response or zero-length ambiguities (such as 0.CL desyncs) persist wherever HTTP/1.1 remains in use.",
+        "code": "Client ──[ HTTP/2 Binary Frames (RFC 9113) ]──► Edge Proxy ──[ Downgraded HTTP/1.1 ]──► Origin\n          • Explicit 24-bit DATA Length                        • Re-emitted text headers\n          • Stream ID isolation                                • Shared TCP keep-alive buffer\n          • No chunked delimiters                              • Re-introduces CL / TE ambiguity",
+        "title": "2. HTTP/2 Downgrading (H2.CL / H2.TE) & Connection-Pool Desyncs"
+      },
+      {
+        "body": "From a Language-Theoretic Security (LangSec) perspective, HTTP Request Smuggling exemplifies the classic dual-parser problem: security enforcement (WAF inspection, route-level authentication, and cache-key computation) is performed by a front-end recognizer whose accepted language and segmentation rules diverge from those of the back-end execution engine. Unlike memory-corruption weird machines that synthesize arbitrary computation, a desync weird machine is computationally bounded—its core primitive is deterministic stream re-framing and cross-request prefix splicing over a FIFO queue. Nevertheless, shifting message boundaries by even a few bytes breaks the foundational invariant of HTTP multiplexing (one request maps bijectively to one response for its originating principal), enabling front-end policy bypass, response-queue poisoning, web cache misalignment, and unintended cross-user request capture without ever corrupting process memory.",
+        "title": "3. Computational Boundaries & LangSec Implications"
+      }
+    ]
+  },
+  "originStory": {
+    "callout": {
+      "body": "HTTP/1.1 keeps TCP connections alive across multiple independent clients and offers two coexisting mechanisms—Content-Length and Transfer-Encoding—to mark where one message ends and the next begins. Whenever a front-end proxy and a back-end origin disagree on which rule governs a single octet sequence, one request silently splits into two and the shared TCP buffer becomes an unintended state-splicing channel.",
+      "title": "The Weird-Machine Threshold"
+    },
+    "codeExample": {
+      "caption": "Conceptual specification contrast: a single ambiguous HTTP/1.1 message containing both Content-Length and Transfer-Encoding yields two non-equivalent message segmentations unless strictly rejected under RFC 9112.",
+      "code": "POST /resource HTTP/1.1\nHost: example.invalid\nContent-Length: 38\nTransfer-Encoding: chunked\n\n0\n\n[33 octets parsed as Request 1 body by CL parser,\n or as the start of Request 2 by TE parser]"
+    },
+    "heading": "How Persistent Connections & Dual Framing Created a Parser Differential",
+    "paragraphs": [
+      "HTTP/1.1 introduced persistent (\"keep-alive\") TCP connections and request pipelining to amortize connection-setup overhead across multiple HTTP exchanges. In modern web architectures, reverse proxies, CDNs, and load balancers routinely multiplex requests from thousands of unrelated clients over a small pool of persistent HTTP/1.1 connections to back-end origin servers. Correct isolation between those clients depends entirely on one invariant: every parser along the chain must agree on the exact octet offset where Request N terminates and Request N+1 begins.",
+      "In 2005, Watchfire researchers Chaim Linhart, Amit Klein, Ronen Heled, and Steve Orrin published the foundational whitepaper \"HTTP Request Smuggling\" (later cataloged as CWE-444, Inconsistent Interpretation of HTTP Requests), demonstrating that HTTP/1.1's dual framing mechanisms—Content-Length and chunked Transfer-Encoding—allowed front-end and back-end parsers to disagree on message boundaries. Because web servers often implemented permissive \"be liberal in what you accept\" heuristics rather than strict shared grammars, edge-case header combinations silently desynchronized the proxy-to-origin byte stream.",
+      "Although early mitigations addressed obvious header duplicates, James Kettle (PortSwigger Research) revitalized the field from 2019 through 2025, uncovering subtle Transfer-Encoding obfuscations, HTTP/2-to-HTTP/1.1 downgrade desyncs (H2.CL and H2.TE), client-side browser-powered desyncs, and zero-length (0.CL) framing divergences. This twenty-year arc turned HTTP Request Smuggling into a canonical Language-Theoretic Security (LangSec) case study: when a wire protocol permits ambiguous framing across chained parsers, patching individual implementations fails to eliminate the underlying unintended state machine."
+    ]
+  },
+  "relatedIds": [
+    "asn1-x509",
+    "android-master-key",
+    "mitra",
+    "nginx-dynamic-wm"
+  ],
+  "securityAndHardening": {
+    "heading": "Real-World Impact & Defenses",
+    "intro": "Across two decades of protocol research, HTTP framing differentials have repeatedly invalidated perimeter security controls across major CDNs, reverse proxies, and application servers. Durable defense requires replacing ambiguous text-based framing with unambiguous end-to-end binary transport and strict grammar rejection.",
+    "mitigations": [
+      {
+        "detail": "Run HTTP/2 (RFC 9113) or HTTP/3 natively from client through edge proxy all the way to the origin server without downgrading to HTTP/1.1. Explicit 24-bit binary frame lengths and per-stream multiplexing eliminate text-delimited boundary ambiguity and cross-user buffer sharing.",
+        "layer": "PROTOCOL",
+        "name": "End-to-End HTTP/2 Without Downgrading"
+      },
+      {
+        "detail": "Enforce RFC 9112 Sections 6.1 and 6.3 strictly at every hop: reject any HTTP/1.1 message containing both Transfer-Encoding and Content-Length, malformed Transfer-Encoding tokens, or conflicting duplicate Content-Length values with 400 Bad Request, and unconditionally close the TCP connection.",
+        "layer": "SPEC",
+        "name": "Strict RFC 9112 Ambiguity Rejection & Connection Teardown"
+      },
+      {
+        "detail": "Enforce RFC 9113 Section 8.2.2 at HTTP/2 ingress by rejecting forbidden connection-specific headers (including transfer-encoding), verifying that any content-length header matches the exact summed binary DATA frame length, and stripping or rejecting malformed header names and control characters before any translation layer.",
+        "layer": "PARSER",
+        "name": "HTTP/2 Ingress Header & Length Validation"
+      },
+      {
+        "detail": "Where legacy upstream HTTP/1.1 cannot yet be retired, disable connection reuse across distinct client trust boundaries where feasible, normalize outbound requests through a single strict canonical serializer, and treat any unexpected trailing bytes or premature origin responses as fatal connection-reset events.",
+        "layer": "ARCHITECTURE",
+        "name": "Connection-Pool Isolation & Canonical Serialization"
+      }
+    ],
+    "realWorldImpact": [
+      "2005 — Watchfire researchers Chaim Linhart, Amit Klein, Ronen Heled, and Steve Orrin formally documented HTTP Request Smuggling (CWE-444), showing that front-end/back-end framing mismatches enable web cache poisoning, firewall/WAF bypass, and cross-user request hijacking.",
+      "2019–2022 — James Kettle (Black Hat USA / PortSwigger Research) revitalized the vulnerability class across \"HTTP Desync Attacks: Request Smuggling Reborn\" (2019), \"HTTP/2: The Sequel is Always Worse\" (2021), and \"Browser-Powered Desync Attacks\" (2022), exposing systemic CL.TE, TE.CL, H2.CL, H2.TE, and client-side desync flaws across widely deployed CDNs, proxies, and origin servers.",
+      "2022–2025 — The IETF published RFC 9112 (HTTP/1.1) and RFC 9113 (HTTP/2) tightening framing precedence, forbidding simultaneous Transfer-Encoding and Content-Length headers, and mandating connection closure on conflicts; Kettle's 2025 research (\"HTTP/1.1 Must Die: The Desync Endgame\") demonstrated persistent upstream HTTP/1.1 risks (including 0.CL desyncs), reinforcing the industry push to retire HTTP/1.1 on proxy-to-origin links."
+    ]
+  },
+  "subtitle": "A canonical Language-Theoretic Security (LangSec) parser differential in which conflicting HTTP/1.1 or downgraded HTTP/2 framing rules split a shared persistent TCP stream across independent client requests."
+}

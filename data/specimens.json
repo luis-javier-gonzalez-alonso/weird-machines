@@ -18,7 +18,6 @@
     },
     "useCases": "Control-Flow Bending (USENIX Security 2015), carlini/printf-tac-toe (27th IOCCC Best of Show — Abuse of libc, 2020), HexHive/printbf Brainfuck interpreter.",
     "defenses": "-Wformat-security, glibc _FORTIFY_SOURCE=2/3 (blocks writable %n), MSVC disabling %n by default, Rust/Go/Python formatters.",
-    "labId": "lab1",
     "hasGuide": true,
     "links": [
       {
@@ -87,7 +86,9 @@
       ],
       "rationale": "Foundational weird machine backed by a landmark USENIX Security 2015 paper, an IOCCC Best of Show winner, and a dedicated interactive lab; warrants a full standalone guide.",
       "recommended": true
-    }
+    },
+    "labKey": "printfVm",
+    "pageUrl": "./pages/printf-pop.html"
   },
   {
     "id": "jbig2",
@@ -162,7 +163,9 @@
       ],
       "rationale": "Arguably the most famous weaponized weird machine ever captured in the wild, with extraordinary technical depth and definitive primary analyses by Google Project Zero and Citizen Lab.",
       "recommended": true
-    }
+    },
+    "hasGuide": true,
+    "pageUrl": "./pages/jbig2.html"
   },
   {
     "id": "fontemon",
@@ -183,7 +186,6 @@
     },
     "useCases": "Playable in web browsers (Chrome/Firefox), LibreOffice Writer, GIMP, VS Code, or Word (with ligatures enabled); directly inspired the Fontleak CSS + GSUB side-channel.",
     "defenses": "Strict CSP blocking untrusted @font-face sources and HarfBuzz shaping budgets.",
-    "labId": "lab4",
     "links": [
       {
         "label": "font-game-engine (Fontemon)",
@@ -238,7 +240,8 @@
       ],
       "rationale": "Represents the distinct OpenType text-shaping weird-machine class, already has an interactive lab, rich primary documentation (HowIDidIt.md), and a direct security lineage via Fontleak.",
       "recommended": true
-    }
+    },
+    "labKey": "gsubLab"
   },
   {
     "id": "doompdf",
@@ -259,7 +262,6 @@
     },
     "useCases": "Playable Doom inside Chrome’s built-in PDF viewer (12.5 FPS).",
     "defenses": "Disable PDF JavaScript by default, sandbox PDFium, or flatten PDFs with Dangerzone.",
-    "labId": "lab3",
     "links": [
       {
         "label": "DoomPDF: Running Doom inside a PDF file",
@@ -301,7 +303,8 @@
       ],
       "rationale": "Flagship specimen of the 2025 PDF-JS weird-machine cluster with an existing lab; ideal anchor page to explain PDFium/AcroJS mechanics while cross-linking sibling PoCs PDFtris and LinuxPDF.",
       "recommended": true
-    }
+    },
+    "labKey": "polyglotXray"
   },
   {
     "id": "linuxpdf",
@@ -477,7 +480,9 @@
       ],
       "rationale": "Apple’s 1991 TrueType hinting VM is a Turing-complete stack machine embedded across every OS and browser, directly motivating Chrome’s shift from FreeType to Rust Skrifa/Fontations. TTF-DOOM provides a concrete custom-compiler-to-hinting-VM specimen ideal for a deep technical walkthrough.",
       "recommended": true
-    }
+    },
+    "hasGuide": true,
+    "pageUrl": "./pages/ttdoom.html"
   },
   {
     "id": "fontleak",
@@ -498,7 +503,6 @@
     },
     "useCases": "Stealing CSRF tokens and private text via CSS-only injection.",
     "defenses": "Strict Content-Security-Policy (CSP) restricting font-src, style-src, and img-src, plus forbidding <style> tags in HTML sanitizers like DOMPurify.",
-    "labId": "lab4",
     "links": [
       {
         "label": "fontleak: CSS + OpenType Ligature Text Exfiltrati…",
@@ -527,7 +531,8 @@
       ],
       "rationale": "Fontleak pairs OpenType GSUB finite-state substitution with CSS layout side-channels to bypass default HTML sanitizers across Chrome, Firefox, and Safari, and it already has an interactive GSUB lab (lab4).",
       "recommended": true
-    }
+    },
+    "labKey": "gsubLab"
   },
   {
     "id": "llamatttf",
@@ -734,7 +739,9 @@
       ],
       "rationale": "M/o/Vfuscator is the canonical single-instruction weird-machine compiler, bridging formal CS theory (Dolan 2013), practical x86 compiler engineering (Domas 2015), and SMT-based reverse engineering (Kirsch & Jonischkeit 2016).",
       "recommended": true
-    }
+    },
+    "hasGuide": true,
+    "pageUrl": "./pages/movfuscator.html"
   },
   {
     "id": "excel-cpu",
@@ -812,7 +819,6 @@
     },
     "useCases": "Bypassing magic-byte scanners; CRYPTO 2018 Invisible Salamanders (message franking); USENIX Security 2022 multi-key AES-GCM polyglots (PDF, PE, DICOM).",
     "defenses": "Re-encode uploaded media; use Key-Committing AEAD (prepend 256 zero bits).",
-    "labId": "lab3",
     "links": [
       {
         "label": "Mitra: A generator of weird files (binary polyglots)",
@@ -867,7 +873,10 @@
       ],
       "rationale": "Combines automated file-format polyglot engineering with GF(2^128) cryptographic key-commitment attacks on AES-GCM, backed by landmark CRYPTO 2018 and USENIX Security 2022 papers and an existing interactive lab (lab3).",
       "recommended": true
-    }
+    },
+    "labKey": "polyglotXray",
+    "hasGuide": true,
+    "pageUrl": "./pages/mitra.html"
   },
   {
     "id": "dwarf",
@@ -929,7 +938,9 @@
       ],
       "rationale": "Foundational WOOT '11 Best Student Paper exposing a Turing-complete RPN stack VM inside stripped ELF binaries' exception tables, with clear bytecode semantics ideal for an interactive VM stepper and deep-dive walkthrough.",
       "recommended": true
-    }
+    },
+    "hasGuide": true,
+    "pageUrl": "./pages/dwarf.html"
   },
   {
     "id": "elf-ld",
@@ -1027,7 +1038,9 @@
       ],
       "rationale": "Landmark WOOT '13 proof of Turing-complete instruction-less computation inside IA-32 MMU and fault-handling hardware; the split-TSS, IDT, and #PF/#DF cascade mechanics are intricate and ideally suited to visual diagrams and an interactive fault-loop lab.",
       "recommended": true
-    }
+    },
+    "hasGuide": true,
+    "pageUrl": "./pages/mmu-pagefault.html"
   },
   {
     "id": "flexo",
@@ -1089,7 +1102,9 @@
       ],
       "rationale": "Cutting-edge USENIX Security '24 compiler framework introducing differential cache-line encoding, automated C/C++-to-µWM compilation (SHA-1, AES, Simon), and a practical UPX packer extension (UPFlexo)—a distinct microarchitectural paradigm deserving a deep-dive page.",
       "recommended": true
-    }
+    },
+    "hasGuide": true,
+    "pageUrl": "./pages/flexo.html"
   },
   {
     "id": "rarvm",
@@ -1313,7 +1328,9 @@
       ],
       "rationale": "JPEG XL Modular MA trees represent one of the cleanest modern examples of an accidental bounded raster processor embedded in an ISO image standard, spanning both 2021 procedural JXL Art (61-byte cellular automata) and IRIS C2's September 2026 self-hashing SHA-256 artificial CPU.",
       "recommended": true
-    }
+    },
+    "hasGuide": true,
+    "pageUrl": "./pages/jxl.html"
   },
   {
     "id": "heic",
@@ -1395,7 +1412,6 @@
     },
     "useCases": "Classic 2011 HTML5+CSS3 Turing-completeness proof; inspired later pure-CSS cellular automata including Conway's Game of Life (e.g., Jane Ori's CSS Game of Life).",
     "defenses": "Sanitize untrusted CSS/HTML in email clients and web apps.",
-    "labId": "lab2",
     "links": [
       {
         "label": "stupid-machines: Rule 110 in HTML5 and CSS3 (Zero…",
@@ -1436,7 +1452,10 @@
       ],
       "rationale": "This specimen already has an interactive lab (lab2 / cssRule110.js) and is one of the most iconic, accessible demonstrations of accidental Turing completeness in declarative web technologies.",
       "recommended": true
-    }
+    },
+    "labKey": "cssRule110",
+    "hasGuide": true,
+    "pageUrl": "./pages/html-css.html"
   },
   {
     "id": "pptx",
@@ -1630,7 +1649,9 @@
       ],
       "rationale": "Python's pickle VM is one of the highest-impact real-world deserialization weird machines, especially in modern AI/ML supply-chain attacks, with a clean 68-opcode bytecode ISA ideal for an interactive disassembler and stack visualizer.",
       "recommended": true
-    }
+    },
+    "hasGuide": true,
+    "pageUrl": "./pages/pickle.html"
   },
   {
     "id": "wireworld",
@@ -1938,7 +1959,9 @@
       ],
       "rationale": "The Linux eBPF verifier is the premier real-world case study in deliberately sacrificing Turing completeness for static safety verification, with deep academic literature (PREVAIL, RFC 9669) and a compelling dual story where verifier soundness bugs themselves create weird machines.",
       "recommended": true
-    }
+    },
+    "hasGuide": true,
+    "pageUrl": "./pages/ebpf.html"
   },
   {
     "id": "rop",
@@ -2013,7 +2036,9 @@
       ],
       "rationale": "ROP is the foundational archetype of weird-machine theory, backed by seminal cross-architecture academic literature and a major hardware/software mitigation arms race ideal for a standalone deep-dive and interactive stepper.",
       "recommended": true
-    }
+    },
+    "hasGuide": true,
+    "pageUrl": "./pages/rop.html"
   },
   {
     "id": "srop",
@@ -2137,7 +2162,9 @@
       ],
       "rationale": "DOP marks a major theoretical and practical shift from control-flow hijacking to Turing-complete non-control-data computation, clearly showing the limits of CFI and motivating memory-safety and DFI defenses.",
       "recommended": true
-    }
+    },
+    "hasGuide": true,
+    "pageUrl": "./pages/dop.html"
   },
   {
     "id": "glibc-fsop",
@@ -2476,7 +2503,9 @@
       ],
       "rationale": "Spans two decades of protocol-differential research (Watchfire 2005 through PortSwigger’s 2019–2025 desync series and RFC 9112) with rich wire-level mechanics that translate directly into an intuitive dual-parser interactive simulator.",
       "recommended": true
-    }
+    },
+    "hasGuide": true,
+    "pageUrl": "./pages/http-smuggling.html"
   },
   {
     "id": "ysoserial",
@@ -2551,7 +2580,9 @@
       ],
       "rationale": "Canonical example of Property-Oriented Programming in a managed runtime with rich primary literature (AppSecCali 2015, ysoserial repo, JEP 290) and a highly visualizable object-graph execution model.",
       "recommended": true
-    }
+    },
+    "hasGuide": true,
+    "pageUrl": "./pages/ysoserial.html"
   },
   {
     "id": "log4shell",
@@ -2771,7 +2802,9 @@
       ],
       "rationale": "WOOT ’23 Best Student Paper establishing general-purpose transient-execution weird gates across Intel, AMD, and ARM; combines high theoretical weird-machine depth, open-source artifacts, and strong synergy with an interactive microarchitectural gate visualizer.",
       "recommended": true
-    }
+    },
+    "hasGuide": true,
+    "pageUrl": "./pages/ghost-in-the-machine.html"
   },
   {
     "id": "nginx-dynamic-wm",
@@ -2846,7 +2879,9 @@
       ],
       "rationale": "Watershed December 2026 milestone directly bridging weird-machine theory with adaptive LLM-in-the-loop exploitation, illustrating why environmental heap noise no longer guarantees exploit brittleness.",
       "recommended": true
-    }
+    },
+    "hasGuide": true,
+    "pageUrl": "./pages/nginx-dynamic-wm.html"
   },
   {
     "id": "cpp-templates",
@@ -2908,7 +2943,9 @@
       ],
       "rationale": "Foundational historical ancestor of compile-time type-system weird machines, backed by landmark primary literature (Unruh 1994, Veldhuizen 2003) and a clean functional computational model.",
       "recommended": true
-    }
+    },
+    "hasGuide": true,
+    "pageUrl": "./pages/cpp-templates.html"
   },
   {
     "id": "java-generics",
@@ -3019,7 +3056,9 @@
       ],
       "rationale": "One of the most striking protocol-level weird machines in computer science, anchored by an IEEE ICNP 2013 Best Paper with clear visualizable routing gadgets and direct real-world Internet stability implications.",
       "recommended": true
-    }
+    },
+    "hasGuide": true,
+    "pageUrl": "./pages/bgp.html"
   },
   {
     "id": "sendmail",
@@ -3379,7 +3418,9 @@
       ],
       "rationale": "TeX's token-rewriting macro engine represents a distinct computational architecture with rich primary literature and serious real-world server-side RCE and file-exfiltration vulnerabilities in online LaTeX pipelines.",
       "recommended": true
-    }
+    },
+    "hasGuide": true,
+    "pageUrl": "./pages/tex-latex.html"
   },
   {
     "id": "smw-ace",
@@ -3599,7 +3640,10 @@
       ],
       "rationale": "Conway's Game of Life is the canonical emergent weird machine with foundational mathematical literature, dramatic multi-layer computational constructions (Turing machines, OTCA metapixels, Tetris CPU), and an immediately compelling interactive lab.",
       "recommended": true
-    }
+    },
+    "labKey": "gameOfLife",
+    "hasGuide": true,
+    "pageUrl": "./pages/game-of-life.html"
   },
   {
     "id": "minecraft-redstone",
@@ -3876,7 +3920,10 @@
       ],
       "rationale": "SVG filter pipelines uniquely bridge declarative pixel-level weird computation (zero-JS Rule 110) with over a decade of high-impact browser security research (Stone 2013, Kotcher CCS 2013, Pixel Thief USENIX Security 2024, Rebane 2025), and can be executed live natively in any visitor's browser.",
       "recommended": true
-    }
+    },
+    "labKey": "svgFilters",
+    "hasGuide": true,
+    "pageUrl": "./pages/svg-filters.html"
   },
   {
     "id": "qoi",

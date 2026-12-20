@@ -1,50 +1,80 @@
 ---
 name: weird-machine-page-authoring
 description: >-
-  Guides authoring dedicated standalone deep-dive pages (`pages/<id>.html` and
-  `guides/<id>.md`) for specimens marked `dedicatedPage.recommended: true` in
-  `data/specimens.json`. Use when creating a new specimen deep-dive page,
-  attaching an interactive lab, or expanding documentation and bibliography.
+  Complete workflow and tooling for building standalone deep-dive pages
+  (`pages/<id>.html` + `data/deep-dives/<id>.json`) for weird machines marked
+  `dedicatedPage.recommended: true` in `data/specimens.json`. Use whenever
+  creating or updating a specimen deep-dive page, attaching a bespoke or
+  trace-stepper interactive lab, or validating deep-dive chapters.
 ---
 
-# Dedicated Weird-Machine Page Authoring
+# Dedicated Weird-Machine Deep-Dive Page Authoring
 
-Use this skill when promoting a specimen from a catalog card to a dedicated
-standalone deep-dive page (such as the `printf (%n)` chapter).
+Use this skill to build rich, consistent, factually verified standalone pages
+for weird machines (`pages/<id>.html`) backed by structured chapter data
+(`data/deep-dives/<id>.json`) and mountable interactive labs (`src/labs/`).
 
-## Prerequisites
+## Architecture
 
-1. Confirm `dedicatedPage.recommended === true` in `data/specimens.json` (see
-   `weird-machine-research` rubric).
-2. Confirm every technical claim and bibliography citation is verified via
-   `weird-machine-bibliography`.
+Each deep-dive page separates **verified content** from **shared presentation**:
 
-## Page Structure
+1. **`data/deep-dives/<id>.json`** — Canonical chapter data (origin story, ISA /
+   architecture table, deep mechanics, real-world impact & hardening, and
+   interactive lab configuration). See [references/deep-dive-schema.md](./references/deep-dive-schema.md).
+2. **`pages/<id>.html`** — Thin, self-contained HTML entry point importing
+   `../styles/main.css`, `../styles/deep-dive.css`, and `../src/pages/deepDivePage.js`.
+   Generated deterministically via [scripts/scaffold_deep_dive.mjs](./scripts/scaffold_deep_dive.mjs).
+3. **Mountable Labs (`src/labs/`)** — Registered in `src/labs/registry.js` so
+   the exact same interactive lab renders both inside `pages/<id>.html` and
+   inside the specimen modal's **Interactive Lab** tab on `index.html`.
+   - Use a bespoke lab (`printfVm`, `cssRule110`, `polyglotXray`, `gsubLab`,
+     `gameOfLife`, `svgFilters`) when the machine benefits from a custom canvas
+     or live DOM/SVG widget.
+   - Use the reusable `traceStepper` engine (`lab.type: "stepper"` with
+     `lab.stepperConfig`) for ISA/VM/protocol/exploit execution walkthroughs
+     (presets, Step/Run/Reset, live register/memory state, trace log, and
+     hardening toggle).
+4. **Bibliography Synchronization** — `deepDivePage.js` renders verified
+   citations directly from `data/specimens.json` (`bibliography[]`) so primary
+   sources never drift between the catalog and deep-dive pages.
 
-Follow [references/page-template.md](./references/page-template.md) so every
-dedicated page maintains consistent editorial styling, navigation, and citation
-rigor:
+## Strict Accuracy & Verification Rules
 
-1. **Header & TL;DR Anatomy**: Title, category accent, year, computational power,
-   and 3-box anatomy (`Memory / State`, `Logic / Ops`, `Clock / Execution`).
-2. **Origin & Mechanism**: Why the feature/format exists and how it accidentally
-   (or intentionally) crosses into a weird machine.
-3. **ISA / Architecture / Mechanics**: Structured table or diagram showing exact
-   primitives (opcodes, gates, headers, or parser rules).
-4. **Interactive Lab (when applicable)**: Embed or link the specimen's modular
-   lab from `src/labs/<lab>.js` with step-by-step presets and hardening toggles.
-5. **Real-World Impact & Mitigations**: Verified CVEs (including fixed versions),
-   PoCs, and modern defenses.
-6. **Verified Bibliography**: Render directly from the specimen's `bibliography`
-   array in `data/specimens.json` so citations never drift out of sync.
+- **Zero Fabrication**: Every opcode, register name, CVE number, patched version,
+  date, author, and performance metric in `data/deep-dives/<id>.json` MUST be
+  verified against primary sources (following `weird-machine-research` and
+  `weird-machine-bibliography`).
+- **Real Mechanics in Steppers**: Interactive stepper presets must faithfully
+  model the real primitives (real opcodes, real headers, real memory transitions,
+  and real hardening behaviors like `_FORTIFY_SOURCE`, `JEP 290`, `Full RELRO`,
+  or `BlastDoor` bypasses). Never invent fake instructions or fake CVEs.
+- **No Duplicated Unverified Links**: Do not add raw external URLs inside prose
+  fields; all external references belong in the specimen's verified
+  `bibliography[]` in `data/specimens.json`.
 
-## Registration Checklist
+## Step-by-Step Procedure
 
-- Add `"hasGuide": true` (and `"pageUrl": "./pages/<id>.html"` when created) to
-  the specimen in `data/specimens.json`.
-- Link the page cleanly from the specimen modal in `src/components/catalog.js`.
-- Run both validation scripts before committing:
-  ```bash
-  node .agents/skills/weird-machine-research/scripts/validate_specimens.mjs
-  node .agents/skills/weird-machine-bibliography/scripts/validate_bibliography.mjs
-  ```
+1. **Verify Eligibility & Bibliography**:
+   - Confirm `dedicatedPage.recommended === true` in `data/specimens.json`.
+   - Confirm the specimen has ≥ 1 verified primary entry in `bibliography[]`.
+2. **Author `data/deep-dives/<id>.json`**:
+   - Follow [references/deep-dive-schema.md](./references/deep-dive-schema.md)
+     and [references/page-template.md](./references/page-template.md).
+   - Include concrete `originStory`, `architecture.isaTable`, `mechanics`,
+     `securityAndHardening`, and `lab` (either `labKey` for a bespoke lab or a
+     rich 2–3 preset `stepperConfig`).
+3. **Scaffold `pages/<id>.html` and Register `pageUrl`**:
+   ```bash
+   node .agents/skills/weird-machine-page-authoring/scripts/scaffold_deep_dive.mjs <id>
+   # Or scaffold all JSON files under data/deep-dives/:
+   node .agents/skills/weird-machine-page-authoring/scripts/scaffold_deep_dive.mjs --all
+   ```
+   This generates `pages/<id>.html` and ensures `pageUrl: "./pages/<id>.html"`
+   and `hasGuide: true` are set on the specimen in `data/specimens.json`.
+4. **Validate Everything**:
+   ```bash
+   node .agents/skills/weird-machine-page-authoring/scripts/validate_deep_dives.mjs
+   node .agents/skills/weird-machine-research/scripts/validate_specimens.mjs
+   node .agents/skills/weird-machine-bibliography/scripts/validate_bibliography.mjs
+   ```
+   All three scripts must exit with code `0`.

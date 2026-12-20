@@ -1,0 +1,354 @@
+{
+  "architecture": {
+    "heading": "The JBIG2 Weird ISA: Mapping a 64-Bit CPU onto 1-Bit Bitmaps",
+    "intro": "Because JBIG2 lacks registers, an instruction pointer, or conditional jumps, FORCEDENTRY mapped every element of a 64-bit computer onto standard ISO/IEC 14492 bitmap primitives. Once the decoder's page canvas spanned live heap memory, each pixel corresponded to a single addressable memory bit, and each sequential JBIG2 segment acted as a fixed micro-operation in an unrolled combinational circuit.",
+    "isaTable": {
+      "headers": [
+        "Primitive",
+        "Host Mechanism",
+        "How It Works"
+      ],
+      "rows": [
+        [
+          "Addressable Memory",
+          "JBIG2Bitmap 1-bit page canvas",
+          "Each pixel coordinate (x, y) addresses 1 bit at byte offset (y * stride) + (x / 8); expanding the bitmap height turns adjacent heap allocations into a continuous bit-addressable canvas."
+        ],
+        [
+          "Boolean Logic Gates",
+          "ISO/IEC 14492 combination operators (OR=0, AND=1, XOR=2, XNOR=3, REPLACE=4)",
+          "JBIG2Bitmap::combine applies bitwise pixel operations between a source region and the destination canvas, providing a functionally complete Boolean gate set."
+        ],
+        [
+          "64-Bit Registers & Scratchpad",
+          "Reserved 64-pixel horizontal slices inside the bitmap buffer",
+          "Fixed (x, y) regions within the canvas serve as virtual 64-bit registers, carry flags, and temporary scratch wires read and rewritten across subsequent segments."
+        ],
+        [
+          "Arithmetic & Comparison",
+          "Chained full-adder & comparator segment macros",
+          "Multi-segment cascades of XOR, AND, and OR region compositions evaluate 64-bit ripple-carry addition, subtraction, and equality/magnitude comparisons bit by bit."
+        ],
+        [
+          "Bit Shifting & Data Movement",
+          "Generic refinement & region placement at shifted (x, y) offsets",
+          "Placing or refining a source bitmap at offset (x + k, y) shifts bit vectors left or right and copies individual bits between heap addresses and virtual register slices."
+        ],
+        [
+          "Program Counter & Clock",
+          "Sequential stream of 70,000+ JBIG2 segments",
+          "Without native loops or branches, the decoder's linear segment-parsing loop acts as the clock, executing a single-pass, statically unrolled circuit of 70,000+ pixel-gate commands."
+        ]
+      ]
+    }
+  },
+  "id": "jbig2",
+  "kicker": "Deep-Dive Chapter · Images & Media / LangSec",
+  "lab": {
+    "description": "Step through two conceptual state-machine traces illustrating (1) how format-dispatch confusion and an unchecked symbol-count integer overflow violate the JBIG2Bitmap canvas boundary invariant, and (2) how ISO/IEC 14492's standard XOR, AND, and OR pixel combination operators synthesize a 1-bit full adder. Toggle Parser Posture to observe how checked arithmetic and defensive complexity limits halt unintended state transitions.",
+    "stepperConfig": {
+      "modeLabel": "Parser Posture",
+      "modes": [
+        {
+          "id": "baseline",
+          "label": "Baseline (Unchecked Codec)"
+        },
+        {
+          "id": "hardened",
+          "label": "Hardened (Patched / Isolated)"
+        }
+      ],
+      "presets": [
+        {
+          "id": "canvas-boundary-invariant",
+          "name": "Canvas Boundary Invariant & Overflow",
+          "steps": [
+            {
+              "detail": "An incoming attachment labeled with a .gif filename arrives for preview processing, while its underlying byte stream carries a PDF header containing a /JBIG2Decode object.",
+              "kind": "read",
+              "op": "DISPATCH_ATTACHMENT (.gif → PDF)",
+              "state": [
+                {
+                  "note": "Declared extension vs. sniffed container format",
+                  "slot": "Attachment Format",
+                  "value": ".gif (PDF payload)"
+                },
+                {
+                  "note": "Legacy transcoding path invokes CoreGraphics PDF parser",
+                  "slot": "Parser Context",
+                  "value": "IMTranscoderAgent / CoreGraphics"
+                },
+                {
+                  "note": "No JBIG2Bitmap canvas allocated yet",
+                  "slot": "Canvas Bounds",
+                  "value": "UNINITIALIZED"
+                }
+              ]
+            },
+            {
+              "detail": "JBIG2Stream::readTextRegionSeg accumulates symbol counts (numSyms) across referenced symbol dictionary segments to compute the heap allocation size for the symbol pointer table.",
+              "hardenedAbort": "Blocked: Checked integer arithmetic (iOS 14.8 / macOS 11.6) and strict BlastDoor format-dispatch isolation reject the mismatched PDF-in-GIF container and overflowed numSyms allocation before heap corruption can occur.",
+              "kind": "compute",
+              "op": "SUM_SYMBOL_DICT_COUNTS (numSyms)",
+              "state": [
+                {
+                  "note": "32-bit integer sum wraps around to a small allocation count",
+                  "slot": "numSyms Calculation",
+                  "value": "WRAP_32BIT (undersized)"
+                },
+                {
+                  "note": "Requested buffer is far smaller than actual symbol entries to copy",
+                  "slot": "Symbol Table Alloc",
+                  "value": "UNDERSIZED_HEAP_BUF"
+                },
+                {
+                  "note": "Memory-safety boundary invariant fails prior to copy loop",
+                  "slot": "Bounds Invariant",
+                  "value": "VIOLATED"
+                }
+              ]
+            },
+            {
+              "detail": "The out-of-bounds write past the undersized symbol table corrupts metadata of an adjacent JBIG2Bitmap page object, replacing its bounded height field with an unbounded value.",
+              "kind": "write",
+              "op": "OVERWRITE_BITMAP_HEADER (height)",
+              "state": [
+                {
+                  "note": "Backing pointer still points to original small heap allocation",
+                  "slot": "JBIG2Bitmap.data",
+                  "value": "0x... (heap base)"
+                },
+                {
+                  "note": "Corrupted height expands logical canvas across neighboring heap pages",
+                  "slot": "JBIG2Bitmap.height",
+                  "value": "UNBOUNDED (expanded)"
+                },
+                {
+                  "note": "Subsequent pixel operations now pass bounds checks past heap buffer end",
+                  "slot": "Canvas Bounds",
+                  "value": "SPANS_LIVE_HEAP"
+                }
+              ]
+            },
+            {
+              "detail": "With the bitmap canvas spanning live heap memory, standard JBIG2 pixel-combination operators gain bit-level read/write access to neighboring heap structures without executing native code.",
+              "kind": "control",
+              "op": "ENTER_WEIRD_MACHINE (1-bit Canvas VM)",
+              "state": [
+                {
+                  "note": "Pixel coordinates (x, y) now map linearly onto heap bits",
+                  "slot": "Virtual Address Space",
+                  "value": "Bit-addressable heap canvas"
+                },
+                {
+                  "note": "Decoder transitions from image rendering to sequential Boolean circuit evaluation",
+                  "slot": "Execution Model",
+                  "value": "70,000+ JBIG2 pixel gates"
+                },
+                {
+                  "note": "Virtual CPU substrate initialized purely inside the image codec",
+                  "slot": "Native Code Executed",
+                  "value": "0 instructions (data-only)"
+                }
+              ]
+            }
+          ],
+          "summary": "Conceptual trace of how format-dispatch confusion and an unchecked integer overflow in JBIG2Stream::readTextRegionSeg break the JBIG2Bitmap canvas boundary invariant, and where patched bounds checks abort execution."
+        },
+        {
+          "id": "pixel-gate-adder",
+          "name": "1-Bit Pixel-Gate Full Adder (Boolean Circuit)",
+          "steps": [
+            {
+              "detail": "Initialize three 1-bit pixel slots on the monochrome JBIG2 canvas representing operand bits A=1, B=0, and carry-in Cin=1, alongside cleared scratch and output pixels.",
+              "kind": "read",
+              "op": "INIT_BIT_SLOTS (A=1, B=0, Cin=1)",
+              "state": [
+                {
+                  "note": "Input operand bits at fixed canvas coordinates",
+                  "slot": "Inputs (A, B, Cin)",
+                  "value": "(1, 0, 1)"
+                },
+                {
+                  "note": "Temporary single-pixel wire slots cleared via REPLACE=0",
+                  "slot": "Scratch (T1, T2, T3)",
+                  "value": "(0, 0, 0)"
+                },
+                {
+                  "note": "Sum and carry-out pixel slots prior to evaluation",
+                  "slot": "Outputs (Sum, Cout)",
+                  "value": "(0, 0)"
+                }
+              ]
+            },
+            {
+              "detail": "Execute a JBIG2 region composition with combination operator XOR (opcode 2) to compute the half-sum T1 = A XOR B (1 XOR 0 = 1).",
+              "kind": "compute",
+              "op": "COMBINE_XOR (op=2): T1 ← A ⊕ B",
+              "state": [
+                {
+                  "note": "Half-sum pixel bit set to 1",
+                  "slot": "T1 (A ⊕ B)",
+                  "value": "1"
+                },
+                {
+                  "note": "Original operand pixels remain intact for carry computation",
+                  "slot": "Inputs (A, B, Cin)",
+                  "value": "(1, 0, 1)"
+                },
+                {
+                  "note": "Carry and final sum pending subsequent segments",
+                  "slot": "Outputs (Sum, Cout)",
+                  "value": "(0, 0)"
+                }
+              ]
+            },
+            {
+              "detail": "Compose T1 with Cin using JBIG2 combination operator XOR (opcode 2) to produce the final sum bit Sum = T1 XOR Cin (1 XOR 1 = 0).",
+              "kind": "compute",
+              "op": "COMBINE_XOR (op=2): Sum ← T1 ⊕ Cin",
+              "state": [
+                {
+                  "note": "Sum bit of 1 + 0 + 1 evaluates to 0 (binary 10)",
+                  "slot": "Sum (A ⊕ B ⊕ Cin)",
+                  "value": "0"
+                },
+                {
+                  "note": "Half-sum retained to compute propagated carry term",
+                  "slot": "T1 (A ⊕ B)",
+                  "value": "1"
+                },
+                {
+                  "note": "Carry-out bit not yet computed",
+                  "slot": "Cout",
+                  "value": "0"
+                }
+              ]
+            },
+            {
+              "detail": "Evaluate the generate and propagate carry terms using JBIG2 combination operator AND (opcode 1): T2 = A AND B (0) and T3 = T1 AND Cin (1).",
+              "hardenedAbort": "Blocked: Content Disarm & Reconstruction (CDR) pixel-flattening or strict decoder segment-complexity budgets reject stateful JBIG2 refinement/composition circuits before multi-thousand-gate virtual machines can assemble.",
+              "kind": "compute",
+              "op": "COMBINE_AND (op=1): T2 ← A·B, T3 ← T1·Cin",
+              "state": [
+                {
+                  "note": "Generate-carry term (1 AND 0 = 0)",
+                  "slot": "T2 (A · B)",
+                  "value": "0"
+                },
+                {
+                  "note": "Propagate-carry term (1 AND 1 = 1)",
+                  "slot": "T3 (T1 · Cin)",
+                  "value": "1"
+                },
+                {
+                  "note": "Final sum bit latched on canvas",
+                  "slot": "Sum",
+                  "value": "0"
+                }
+              ]
+            },
+            {
+              "detail": "Combine the two carry terms via JBIG2 combination operator OR (opcode 0) to write Cout = T2 OR T3 (0 OR 1 = 1), ready to cascade into bit i+1 of a 64-bit ripple-carry adder.",
+              "kind": "write",
+              "op": "COMBINE_OR (op=0): Cout ← T2 ∨ T3",
+              "state": [
+                {
+                  "note": "1 + 0 + 1 = 10 in binary (Sum=0, Cout=1)",
+                  "slot": "Result (Cout, Sum)",
+                  "value": "(1, 0)"
+                },
+                {
+                  "note": "Repeating this 5-gate pattern 64 times yields a 64-bit virtual adder",
+                  "slot": "Circuit Role",
+                  "value": "Bit-slice i of 64-bit Adder"
+                },
+                {
+                  "note": "Executed entirely with standard ISO/IEC 14492 pixel operators",
+                  "slot": "Gate Primitives Used",
+                  "value": "XOR(2), AND(1), OR(0)"
+                }
+              ]
+            }
+          ],
+          "summary": "Textbook digital-logic trace showing how JBIG2's standard XOR, AND, and OR pixel combination operators implement a 1-bit full adder—the fundamental building block of FORCEDENTRY's 64-bit virtual CPU."
+        }
+      ]
+    },
+    "title": "JBIG2 Canvas-Boundary & 1-Bit Pixel-Gate Stepper",
+    "type": "stepper"
+  },
+  "mechanics": {
+    "heading": "Step-by-Step Mechanics & Computational Boundaries",
+    "subsections": [
+      {
+        "body": "In Apple's CoreGraphics framework, PDF streams compressed with /JBIG2Decode were parsed by a decoder derived from the open-source Xpdf library (JBIG2Stream). In the FORCEDENTRY delivery chain analyzed by Google Project Zero, an incoming iMessage attachment carrying a .gif extension bypassed the original iOS 14 BlastDoor sandbox via IMTranscoderAgent, which inspected the file's magic bytes and routed the embedded PDF payload into CoreGraphics. Inside JBIG2Stream::readTextRegionSeg, summing symbol counts (numSyms) across referenced symbol dictionary segments lacked proper integer-overflow checking (CVE-2021-30860). When the 32-bit sum wrapped around to a small integer, the decoder allocated an undersized heap buffer and wrote beyond its bounds, corrupting the metadata of an adjacent JBIG2Bitmap page canvas object—specifically expanding its height field so that the logical 1-bit image extended across live heap memory.",
+        "code": "// Conceptual invariant violated by CVE-2021-30860\nstruct JBIG2Bitmap {\n  int w;         // width in pixels (bits)\n  int h;         // height in rows  <-- corrupted to span adjacent heap\n  int line;      // stride in bytes = (w + 7) >> 3\n  uint8_t *data; // heap buffer sized for original (w, h_orig)\n};\n\n// Required safety invariant:\n//   (uint64_t)h * (uint64_t)line <= allocated_bytes(data)\n// Once broken, pixel (x, y) reads/writes arbitrary offsets past data[].",
+        "title": "1. Format Dispatch & Unbounding the JBIG2Bitmap Canvas"
+      },
+      {
+        "body": "Once the JBIG2Bitmap canvas overlapped live heap memory, the parser itself became a bit-addressable execution substrate. Standard JBIG2 generic refinement regions and region-combination segments can read bits from arbitrary coordinates on the canvas, shift them by specifying destination (x, y) offsets, and combine them with existing pixels via OR (0), AND (1), XOR (2), XNOR (3), or REPLACE (4). Because {AND, OR, XOR, XNOR} is functionally complete for Boolean logic, any combinational circuit—including 64-bit ripple-carry adders, bit-vector comparators, and conditional multiplexers (mux(sel, a, b) = (sel AND a) OR ((NOT sel) AND b))—can be synthesized purely from pixel operations. Because JBIG2 has no backward-branch instruction, control flow is flattened into a single straight-line stream: Google Project Zero documented over 70,000 sequential JBIG2 segment commands implementing a complete 64-bit virtual CPU with registers, arithmetic, and memory inspection entirely without native code execution.",
+        "code": "// Conditional 1-bit multiplexer (branchless select) via JBIG2 gates:\n//   out = (sel AND a) OR ((sel XNOR 0) AND b)\n//\n// 1-bit NOT synthesized via XNOR with constant 0 pixel:\n//   not_sel = sel XNOR 0   (op = 3)\n//   term_a  = sel AND a    (op = 1)\n//   term_b  = not_sel AND b (op = 1)\n//   out     = term_a OR term_b (op = 0)\n//\n// Applying this across 64-pixel register slices yields branchless\n// conditional moves over heap-resident pointers and integers.",
+        "title": "2. Boolean Completeness & Unrolled 64-Bit Circuit Synthesis"
+      },
+      {
+        "body": "From a Language-Theoretic Security (LangSec) perspective, FORCEDENTRY is a canonical demonstration of the danger of combining two distinct failure modes: parser-differential routing (an outer component accepting a .gif extension while an inner library sniffs and parses a PDF) and an over-expressive data format implemented in memory-unsafe code. Even a strictly memory-safe JBIG2 decoder already evaluates an arbitrary bounded Boolean circuit over its page bitmap; when a single arithmetic bug removes the spatial boundary of that bitmap, the codec's built-in combinational completeness immediately escalates into a general-purpose virtual machine over process memory. Eliminating this class of weird machine therefore requires both eliminating memory-safety bugs (checked arithmetic and memory-safe decoders) and stripping unnecessary computational expressiveness at trust boundaries (sandbox isolation, strict format enforcement, and pixel-flattening CDR).",
+        "title": "3. LangSec Diagnosis: Expressiveness Meets Memory Unsafety"
+      }
+    ]
+  },
+  "originStory": {
+    "callout": {
+      "body": "JBIG2 was designed strictly to reconstruct static black-and-white scanned pages, never to run programs. Yet its standard pixel-composition operators (AND, OR, XOR, XNOR) form a functionally complete Boolean logic gate library—so the moment an integer overflow removed the bounds on its 1-bit bitmap canvas, a sequential stream of 70,000+ image segments became a 64-bit virtual CPU operating directly on live heap memory.",
+      "title": "The Weird-Machine Threshold"
+    },
+    "codeExample": {
+      "caption": "ISO/IEC 14492 (ITU-T T.88) standard region combination operators and a conceptual 1-bit half-adder expressed as JBIG2 bitmap compositions",
+      "code": "/* ISO/IEC 14492 Region Combination Operator Opcodes */\n0 = OR       // dst[x,y] = dst[x,y] |  src[x,y]\n1 = AND      // dst[x,y] = dst[x,y] &  src[x,y]\n2 = XOR      // dst[x,y] = dst[x,y] ^  src[x,y]\n3 = XNOR     // dst[x,y] = ~(dst[x,y] ^ src[x,y])\n4 = REPLACE  // dst[x,y] = src[x,y]\n\n/* Conceptual 1-bit Half-Adder over 1x1 pixel coordinates:\n *   Sum   = A XOR B   -->  COMBINE(op=2, dst=Sum,   src=A), COMBINE(op=2, dst=Sum,   src=B)\n *   Carry = A AND B   -->  COMBINE(op=4, dst=Carry, src=A), COMBINE(op=1, dst=Carry, src=B)\n */"
+    },
+    "heading": "From Archival Fax Compression to an Accidental Boolean Computer",
+    "paragraphs": [
+      "JBIG2—formally standardized in 2001 as ISO/IEC 14492 and ITU-T Recommendation T.88—was engineered by the Joint Bi-level Image Experts Group for ultra-high-ratio compression of monochrome (1-bit) scanned documents, books, and facsimile archives. Unlike simpler raster formats that transmit a flat grid of pixels, JBIG2 decomposes a page into modular segments: symbol dictionaries storing recurring glyph shapes, text regions placing those glyphs onto a page, generic bitmap regions, and generic refinement regions that incrementally modify existing pixels. Because PDF natively embeds JBIG2 streams via the /JBIG2Decode filter, JBIG2 decoders sit deep inside virtually every mainstream PDF viewer and operating-system graphics stack.",
+      "To support overlapping glyphs, progressive refinement, and composite page layers without re-encoding whole images, the JBIG2 specification defines five bitwise pixel combination operators—OR, AND, XOR, XNOR, and REPLACE—that merge a newly decoded bitmap rectangle onto an active page canvas (represented in Xpdf-derived decoders such as Apple's CoreGraphics JBIG2Stream as a JBIG2Bitmap object). Under normal operation, this stateful canvas is strictly confined to the dimensions of the rendered page, keeping the codec's Boolean composition machinery isolated from the host process.",
+      "In September 2021, researchers at The Citizen Lab (University of Toronto) captured a zero-click iMessage exploit dubbed FORCEDENTRY (CVE-2021-30860) in the wild, later reverse-engineered in detail by Ian Beer and Samuel Groß of Google Project Zero in December 2021. Because JBIG2 provides no scripting language, the exploit authors first triggered an integer overflow in CoreGraphics' Xpdf-based JBIG2 decoder to expand a JBIG2Bitmap canvas's height across adjacent heap memory, and then chained more than 70,000 standard JBIG2 segment commands to synthesize a 64-bit virtual CPU—complete with registers, a 64-bit adder, and a comparator—to defeat ASLR and inspect memory entirely inside the image parser."
+    ]
+  },
+  "relatedIds": [
+    "wuffs",
+    "dangerzone",
+    "tiff",
+    "dop"
+  ],
+  "securityAndHardening": {
+    "heading": "Real-World Impact & Hardening",
+    "intro": "FORCEDENTRY proved that even legacy, script-free compression codecs can host full-featured weird machines when memory-safety bugs break canvas isolation and format-dispatch inconsistencies bypass outer sandboxes. Post-2021 defenses target every layer of that chain—from arithmetic validation inside decoders to architectural elimination of untrusted media parsing.",
+    "mitigations": [
+      {
+        "detail": "Apple patched CVE-2021-30860 in iOS 14.8, iPadOS 14.8, macOS Big Sur 11.6, and watchOS 7.6.2 by adding strict overflow validation to JBIG2 symbol-count and buffer-size calculations. More broadly, rewriting media parsers in memory-safe languages or formal bounds-checked frameworks (such as Wuffs) guarantees that no malformed segment header can expand a bitmap canvas beyond its backing allocation.",
+        "layer": "PARSER",
+        "name": "Checked Integer Arithmetic & Memory-Safe Decoders"
+      },
+      {
+        "detail": "FORCEDENTRY evaded the original iOS 14 BlastDoor sandbox by disguising a PDF as a .gif attachment so that legacy transcoding paths (IMTranscoderAgent) parsed it outside BlastDoor. Hardened BlastDoor revisions close format-sniffing discrepancies by enforcing strict media-type allowlists and confining all untrusted attachment decoding inside tightly restricted, least-privilege sandbox processes.",
+        "layer": "SANDBOX",
+        "name": "Hardened BlastDoor & Strict Format-Dispatch Isolation"
+      },
+      {
+        "detail": "Introduced by Apple in iOS 16, iPadOS 16, and macOS Ventura (2022), Lockdown Mode drastically shrinks the zero-click parser attack surface for high-risk users by blocking most message attachment types (leaving only basic image, video, and audio formats) and disabling complex web and preview rendering paths.",
+        "layer": "SPEC",
+        "name": "Attack-Surface Reduction (Apple Lockdown Mode)"
+      },
+      {
+        "detail": "Content Disarm and Reconstruction (CDR) pipelines—such as Dangerzone—convert untrusted PDFs and complex image containers inside disposable sandboxes into raw, stateless pixel arrays and re-encode them into clean output files, completely destroying JBIG2 segment graphs and eliminating any embedded Boolean-circuit state machine before the document reaches the user's primary viewer.",
+        "layer": "SANDBOX",
+        "name": "Content Disarm & Reconstruction (CDR / Pixel-Flattening)"
+      }
+    ],
+    "realWorldImpact": [
+      "September 2021 (The Citizen Lab): Bill Marczak, John Scott-Railton, et al. captured FORCEDENTRY in the wild on the iPhone of a Saudi human rights activist, identifying it as an NSO Group zero-click iMessage exploit delivering Pegasus spyware across Apple platforms.",
+      "September 13, 2021 (Apple Security Updates): Apple issued emergency patches for CVE-2021-30860 in iOS 14.8, iPadOS 14.8, macOS Big Sur 11.6, and watchOS 7.6.2 to close the CoreGraphics JBIG2 integer overflow.",
+      "December 2021 (Google Project Zero): Ian Beer and Samuel Groß published their landmark technical analysis revealing how FORCEDENTRY bypassed iOS 14's BlastDoor via a PDF disguised as a GIF and constructed a 64-bit virtual computer out of 70,000+ JBIG2 pixel-gate segments."
+    ]
+  },
+  "subtitle": "How an archival 1-bit fax and document compression codec (ISO/IEC 14492) was turned into a 64-bit virtual CPU via an integer overflow and 70,000+ bitwise pixel-composition segments in CVE-2021-30860."
+}

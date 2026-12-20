@@ -1,0 +1,355 @@
+{
+  "architecture": {
+    "heading": "The Adaptive Heap Weird Machine Architecture",
+    "intro": "When a flow-control accounting fault exposes heap-adjacent memory in an event-driven server, the unintended computational substrate consists of two coupled halves: the NGINX worker's in-memory object graph (the state space and primitive transitions) and an external reasoning controller (the dynamic clock and instruction selector) connected over the HTTP/2 request/response channel.",
+    "isaTable": {
+      "headers": [
+        "Primitive",
+        "Host Mechanism",
+        "How It Works"
+      ],
+      "rows": [
+        [
+          "State Space / Memory Tape",
+          "NGINX worker heap (`ngx_pool_t`, stream & buffer objects)",
+          "HTTP/2 connection structures, stream descriptors, frame queues, and response buffers share dynamic allocator regions inside a single event-driven worker process."
+        ],
+        [
+          "Boundary Gate (Fault Trigger)",
+          "`ngx_http_v2_module` flow-control window accounting (CWE-191)",
+          "Improper bounds enforcement on flow-control window arithmetic permits unsigned integer underflow, breaking the invariant separating protocol frame sizes from allocated heap buffer extents."
+        ],
+        [
+          "Memory Sensor (READ)",
+          "Heap out-of-bounds read disclosure (CWE-787)",
+          "Corrupted length or offset metadata causes subsequent HTTP/2 responses to serialize adjacent heap bytes back over the network, acting as a live observability channel into worker memory."
+        ],
+        [
+          "Heap Mutator (WRITE)",
+          "Heap out-of-bounds write primitive (CWE-787)",
+          "Invalid copy-length calculations allow controlled protocol data to cross object boundaries, altering metadata fields or pointers inside neighboring worker structures."
+        ],
+        [
+          "Layout Control (Grooming)",
+          "Concurrent HTTP/2 stream creation, headers, and teardown",
+          "Opening, interleaving, and closing streams or requests induces predictable allocation and deallocation churn, shaping which NGINX C structures sit adjacent to a target buffer."
+        ],
+        [
+          "Dynamic Clock & Controller",
+          "Model-in-the-loop reasoning agent (e.g., GPT-6 Cyber)",
+          "Instead of stepping a fixed tape, the controller parses leaked memory against known NGINX source struct definitions after each round-trip and synthesizes the next protocol frame adaptively."
+        ]
+      ]
+    }
+  },
+  "id": "nginx-dynamic-wm",
+  "kicker": "Deep-Dive Chapter · Adaptive Protocol Weird Machines",
+  "lab": {
+    "description": "Compare a static pre-scripted sequence against an adaptive closed-loop controller interacting with an abstract noisy NGINX HTTP/2 worker heap. Toggle between the vulnerable baseline and hardened/patched NGINX (>= 1.30.7 / 1.31.9) to observe how strict flow-control invariant checks collapse both static and dynamic weird machines at the parser boundary.",
+    "stepperConfig": {
+      "modeLabel": "NGINX Defense Posture",
+      "modes": [
+        {
+          "id": "baseline",
+          "label": "Vulnerable NGINX (< 1.30.7 / 1.31.9)"
+        },
+        {
+          "id": "hardened",
+          "label": "Patched / Hardened (>= 1.30.7 / 1.31.9)"
+        }
+      ],
+      "presets": [
+        {
+          "id": "static-brittle-trace",
+          "name": "Static Script on Noisy Heap",
+          "steps": [
+            {
+              "detail": "The client opens an HTTP/2 connection and creates baseline streams assuming an idle worker heap where target structure T immediately follows buffer B.",
+              "kind": "control",
+              "op": "INIT_STREAMS (Static Layout Assumption)",
+              "state": [
+                {
+                  "note": "Assumed deterministic target adjacency",
+                  "slot": "Heap[B + 0x00]",
+                  "value": "StreamBuf B"
+                },
+                {
+                  "note": "Expected target object in static model",
+                  "slot": "Expected[B + Δ]",
+                  "value": "TargetStruct T"
+                },
+                {
+                  "note": "Within RFC 9113 limit (<= 2^31 - 1)",
+                  "slot": "h2c->send_window",
+                  "value": "65535 (valid)"
+                }
+              ]
+            },
+            {
+              "detail": "Concurrent background traffic on the busy Rocky Linux server allocates an unrelated request buffer X directly between B and T, invalidating the static offset model.",
+              "kind": "write",
+              "op": "BG_TRAFFIC_CHURN (Environmental Noise)",
+              "state": [
+                {
+                  "note": "Worker heap layout shifted by concurrent client",
+                  "slot": "Actual[B + Δ]",
+                  "value": "UnrelatedBuf X (noise)"
+                },
+                {
+                  "note": "Target T displaced to unknown offset Δ'",
+                  "slot": "TargetStruct T",
+                  "value": "Displaced (+Δ')"
+                },
+                {
+                  "note": "Static script has no observability channel",
+                  "slot": "Controller View",
+                  "value": "Blind (stale offsets)"
+                }
+              ]
+            },
+            {
+              "detail": "Malformed flow-control window adjustments violate the RFC 9113 upper bound, triggering unsigned integer underflow (CWE-191) in connection window accounting.",
+              "hardenedAbort": "PATCHED (NGINX >= 1.30.7 / 1.31.9): Strict RFC 9113 flow-control bounds check rejects illegal window state with FLOW_CONTROL_ERROR and closes the connection before any arithmetic underflow occurs.",
+              "kind": "compute",
+              "op": "FLOW_WINDOW_UNDERFLOW (CWE-191)",
+              "state": [
+                {
+                  "note": "Unsigned wraparound breaks length invariant",
+                  "slot": "h2c->send_window",
+                  "value": "UNDERFLOW (invalid)"
+                },
+                {
+                  "note": "Out-of-bounds span unlocked on vulnerable build",
+                  "slot": "OOB Boundary",
+                  "value": "OPEN (unvalidated)"
+                },
+                {
+                  "note": "Static script proceeds blindly to hardcoded offset Δ",
+                  "slot": "Next Transition",
+                  "value": "Write @ hardcoded Δ"
+                }
+              ]
+            },
+            {
+              "detail": "The static script applies its pre-computed mutation at fixed offset Δ, corrupting unrelated object X instead of target T and violating internal heap invariants.",
+              "kind": "write",
+              "op": "STATIC_OOB_MUTATE @ Fixed Δ (CWE-787)",
+              "state": [
+                {
+                  "note": "Corrupted wrong object due to heap jitter",
+                  "slot": "Actual[B + Δ]",
+                  "value": "CorruptedBuf X"
+                },
+                {
+                  "note": "Intended target untouched",
+                  "slot": "TargetStruct T",
+                  "value": "Unmodified"
+                },
+                {
+                  "note": "Unexpected metadata triggers fatal worker fault",
+                  "slot": "Worker Health",
+                  "value": "SIGSEGV / Stall"
+                }
+              ]
+            }
+          ],
+          "summary": "Demonstrates why rigid, pre-scripted heap grooming breaks under concurrent production load—and how patched flow-control validation stops the fault upstream."
+        },
+        {
+          "id": "adaptive-loop-trace",
+          "name": "Adaptive Closed-Loop Steering",
+          "steps": [
+            {
+              "detail": "The adaptive controller establishes an HTTP/2 session on the heavily loaded worker without hardcoding OS offsets or assuming an idle heap.",
+              "kind": "control",
+              "op": "SESSION_PROBE (Zero-Assumption Init)",
+              "state": [
+                {
+                  "note": "High concurrency introduces continuous pool churn",
+                  "slot": "Worker Heap State",
+                  "value": "Noisy / Unknown"
+                },
+                {
+                  "note": "Controller holds NGINX source struct definitions",
+                  "slot": "Prior Model",
+                  "value": "Source Struct Schema"
+                },
+                {
+                  "note": "Initial RFC 9113 connection credit",
+                  "slot": "h2c->send_window",
+                  "value": "65535 (valid)"
+                }
+              ]
+            },
+            {
+              "detail": "A flow-control accounting underflow (CWE-191) opens an unintended out-of-bounds read/write window relative to an active HTTP/2 stream buffer.",
+              "hardenedAbort": "PATCHED (NGINX >= 1.30.7 / 1.31.9): Flow-control accounting enforces RFC 9113 ceiling (<= 2^31 - 1) and signed/checked frame queue math, terminating the stream before any out-of-bounds primitive can form.",
+              "kind": "compute",
+              "op": "TRIGGER_ACCOUNTING_FAULT (CWE-191)",
+              "state": [
+                {
+                  "note": "Unsigned accounting mismatch exposes adjacent memory",
+                  "slot": "h2c->send_window",
+                  "value": "UNDERFLOW (invalid)"
+                },
+                {
+                  "note": "Both static and dynamic paths depend on this gate",
+                  "slot": "Primitive Unlocked",
+                  "value": "OOB Read / Write"
+                },
+                {
+                  "note": "Controller enters closed-loop observation mode",
+                  "slot": "Loop Phase",
+                  "value": "1 · OBSERVE"
+                }
+              ]
+            },
+            {
+              "detail": "Instead of mutating blindly, the controller reads leaked adjacent heap bytes returned via protocol output and matches field patterns against NGINX C struct layouts.",
+              "hardenedAbort": "ALLOCATOR / RUNTIME DEFENSE: Memory-safe bounds checking or type-isolated slabs prevent cross-object memory disclosure, starving the feedback loop of live state observations.",
+              "kind": "read",
+              "op": "LIVE_HEAP_DISCLOSURE (State Sensor)",
+              "state": [
+                {
+                  "note": "Leaked bytes identify background object X at +Δ",
+                  "slot": "Observed[B + Δ]",
+                  "value": "UnrelatedBuf X (detected)"
+                },
+                {
+                  "note": "Leaked metadata also reveals an alternate viable struct T'",
+                  "slot": "Observed[B + Δ₂]",
+                  "value": "ViableStruct T' (matched)"
+                },
+                {
+                  "note": "Belief state updated from live worker memory",
+                  "slot": "Loop Phase",
+                  "value": "2 · INFER & MAP"
+                }
+              ]
+            },
+            {
+              "detail": "Recognizing that background traffic displaced the nominal object at +Δ, the reasoning loop adapts dynamically: it adjusts stream allocation cadence and re-targets structure T' at +Δ₂.",
+              "kind": "compute",
+              "op": "DYNAMIC_RETARGET (Adaptive Re-Grooming)",
+              "state": [
+                {
+                  "note": "Static offset Δ abandoned safely without crashing worker",
+                  "slot": "Abandoned Offset",
+                  "value": "+Δ (noise avoided)"
+                },
+                {
+                  "note": "Dynamically selected valid target from live leak",
+                  "slot": "Selected Target",
+                  "value": "ViableStruct T' @ +Δ₂"
+                },
+                {
+                  "note": "Next protocol frame synthesized on the fly",
+                  "slot": "Loop Phase",
+                  "value": "3 · ADAPT & ACT"
+                }
+              ]
+            },
+            {
+              "detail": "With live heap coordinates verified, the controller executes an unintended state transition against T' while keeping the worker alive—demonstrating why heap entropy alone cannot bound an observable weird machine.",
+              "kind": "control",
+              "op": "VERIFIED_STATE_TRANSITION (Closed-Loop Convergence)",
+              "state": [
+                {
+                  "note": "Unintended transition reached despite heavy load",
+                  "slot": "Target Transition",
+                  "value": "Converged on T'"
+                },
+                {
+                  "note": "Worker remains responsive across feedback rounds",
+                  "slot": "Worker Health",
+                  "value": "Alive (no crash)"
+                },
+                {
+                  "note": "Eliminating the root parser/memory bug is required",
+                  "slot": "LangSec Takeaway",
+                  "value": "Entropy != Security"
+                }
+              ]
+            }
+          ],
+          "summary": "Models the observe-infer-adapt feedback loop demonstrated in OpenAI's December 2026 research, showing how live memory leaks neutralize heap noise unless the underlying bug is patched."
+        }
+      ]
+    },
+    "title": "Noisy-Heap Weird Machine Simulator: Static Script vs. Adaptive Feedback Loop",
+    "type": "stepper"
+  },
+  "mechanics": {
+    "heading": "Flow-Control Accounting, Heap Noise, and Closed-Loop Steering",
+    "subsections": [
+      {
+        "body": "RFC 9113 defines HTTP/2 flow control to prevent fast senders from overwhelming receiver buffers, capping both stream and connection flow-control windows at 2^31 - 1 bytes (0x7FFFFFFF). In NGINX's C implementation (`ngx_http_v2_module`), connection-level flow-control state and queued frame sizes are tracked using unsigned integer types (`size_t`) across asynchronous event callbacks. When edge-case sequences of window updates and queued frame accounting violate the protocol ceiling or subtract past zero without checked arithmetic, CWE-191 integer underflow occurs. Downstream copy and buffer-advance calculations then interpret the wrapped value as a huge or misaligned bound, producing a CWE-787 heap out-of-bounds read/write inside the worker process's memory pool.",
+        "code": "Protocol Spec (RFC 9113)              Host C Implementation (Conceptual)\n------------------------              ----------------------------------\nMAX_WINDOW = 2^31 - 1 (0x7FFFFFFF)    size_t send_window;  // unsigned 64-bit\nInvariant: 0 <= window <= MAX_WINDOW  If queued_len > send_window without check:\nOn overflow/underflow:                  send_window -= queued_len; // wraps!\n  MUST send FLOW_CONTROL_ERROR          -> broken length / offset invariant\n  and terminate connection.             -> heap OOB read/write window (CWE-787)",
+        "title": "1. Flow-Control Accounting & The Unintended Heap Boundary"
+      },
+      {
+        "body": "Classic weird-machine exploits compile a deterministic sequence of inputs offline, assuming that every heap allocation lands at a predictable offset relative to neighboring objects. On a heavily loaded production server—such as OpenAI's busy Rocky Linux NGINX benchmark—hundreds of concurrent client connections allocate and release buffers, request contexts, and HTTP/2 streams continuously. This concurrency acts as stochastic noise injected directly into the weird machine's memory tape: a static script writing to a hardcoded offset collides with unrelated traffic buffers, corrupts critical allocator invariants, and terminates the worker with a segmentation fault instead of reaching a valid weird-machine state.",
+        "title": "2. Why Static Heap Grooming Stalls Under Production Load"
+      },
+      {
+        "body": "Dynamic weird-machine programming replaces open-loop script playback with a closed-loop feedback system. Formally, if a vulnerability exposes both a memory-read oracle (information disclosure) and a memory-mutation primitive, an external agent can treat the worker heap as a partially observable state space. After each protocol exchange, the agent inspects disclosed heap bytes, aligns them against known C struct layouts from NGINX's public source code, detects which objects currently occupy adjacent slots, and synthesizes the next allocation or frame transition accordingly. Because no static \"final exploit\" is required, environmental noise ceases to be a reliable defensive barrier; the only sound defense is eliminating the unintended transition relation altogether through bounds-checked parsing, memory-safe runtimes, and strict isolation.",
+        "code": "Open-Loop (Static Script):\n  Fixed Input Tape ──▶ [ Noisy Worker Heap ] ──▶ Offset Drift ──▶ Crash / Stall\n\nClosed-Loop (Dynamic Weird Machine Programming):\n  ┌──────────────────────────────────────────────────────────┐\n  │ 1. Probe / Trigger OOB Read ──▶ Leaked Live Heap Bytes   │\n  │ 4. Synthesize Next Frame    ◀── 2. Match NGINX Structs   │\n  │            │                    3. Re-select Target Obj  │\n  └────────────▼─────────────────────────────────────────────┘\n        [ Noisy Worker Heap ] ──▶ Convergent State Transition",
+        "title": "3. Closed-Loop Observability & Adaptive State Steering"
+      }
+    ]
+  },
+  "originStory": {
+    "callout": {
+      "body": "Traditional weird-machine engineering compiles a static input tape offline for an assumed memory layout. When an unintended heap primitive provides live memory disclosure, a reasoning agent can read the worker's actual state mid-execution and steer transitions interactively—rendering environmental heap noise ineffective as a defense.",
+      "title": "From Static Tape Compilation to Closed-Loop State Steering"
+    },
+    "codeExample": {
+      "caption": "Conceptual contrast: RFC 9113 flow-control invariant vs. closed-loop weird-machine model",
+      "code": "# RFC 9113 Section 6.9.1 Flow-Control Invariant\nINVARIANT: 0 <= connection_window <= 2_147_483_647 (2^31 - 1)\n\n# Unintended State-Machine Transition (Abstract)\nFault:  unsigned_underflow(send_window) -> unlocks OOB_Read + OOB_Write\nLoop:   while not goal_reached:\n          raw_bytes = observe_heap_leak()\n          layout    = infer_nginx_structs(raw_bytes, source_schema)\n          action    = plan_next_http2_frames(layout)\n          send(action)"
+    },
+    "heading": "HTTP/2 Flow Control Meets Adaptive Weird-Machine Theory",
+    "paragraphs": [
+      "HTTP/2 (RFC 9113) multiplexes many concurrent request and response streams over a single TCP connection using binary framing and per-stream plus connection-level flow-control windows. In high-performance C servers such as NGINX (`ngx_http_v2_module`), managing these windows alongside asynchronous I/O queues requires tight integer arithmetic and shared worker-process heap pools to minimize allocation overhead across thousands of simultaneous connections.",
+      "CVE-2026-123007—originally discovered by Ikotas Labs and affecting NGINX Open Source versions 1.9.5 through 1.31.8 before being patched in 1.30.7 and 1.31.9 (F5 advisory K000163926)—exposed a flaw in that exact boundary. An integer underflow (CWE-191) in HTTP/2 flow-control window accounting broke heap bounds invariants, yielding a heap out-of-bounds read and write primitive (CWE-787). In Language-Theoretic Security (LangSec) terms, the parser and flow-control state machine failed to enforce RFC 9113's arithmetic domain, admitting unintended memory states outside the protocol specification.",
+      "Historically, defenders assumed that turning complex server-side heap corruption into reliable code execution was inherently brittle under heavy real-world load because concurrent traffic constantly scrambles heap adjacency. On December 15, 2026, OpenAI researcher Dave Aitel challenged that assumption with \"Dynamic Weird Machine Programming.\" Evaluated against CVE-2026-123007 on a heavily loaded Rocky Linux server where hardcoded static exploits repeatedly stalled, OpenAI's GPT-6 Cyber agent stayed in the loop: inspecting disclosed live heap memory, mapping it onto NGINX source structures in real time, and dynamically adapting its object-grooming sequence to steer the weird machine cleanly to completion."
+    ]
+  },
+  "relatedIds": [
+    "http-smuggling",
+    "glibc-fsop",
+    "dop",
+    "wuffs"
+  ],
+  "securityAndHardening": {
+    "heading": "Real-World Impact, Exploitability Metrics & Structural Defenses",
+    "intro": "CVE-2026-123007 and OpenAI's December 2026 demonstration mark a structural inflection point for defensive engineering: probabilistic mitigations and environmental heap noise can no longer be treated as reliable substitutes for memory safety and exact specification enforcement.",
+    "mitigations": [
+      {
+        "detail": "Upgrade immediately to NGINX Open Source >= 1.30.7 (stable) or >= 1.31.9 (mainline)—or corresponding patched NGINX Plus releases—and perform a full binary/worker restart so updated `ngx_http_v2_module` window accounting strictly enforces RFC 9113 bounds. Where immediate upgrades are blocked, removing `http2` from `listen` directives eliminates the vulnerable state machine entirely.",
+        "layer": "PARSER",
+        "name": "Strict RFC 9113 Bounds Enforcement & Patching"
+      },
+      {
+        "detail": "Adopt HTTP/2 framing and parser layers written in memory-safe languages (such as Rust or Go) or verified bounds-checked parser toolchains, where checked arithmetic and slice bounds statically prevent CWE-191 wraparound from escalating into CWE-787 out-of-bounds heap access.",
+        "layer": "RUNTIME",
+        "name": "Memory-Safe Protocol Implementations"
+      },
+      {
+        "detail": "Deploy hardened allocators featuring partitioned per-type slabs, out-of-band metadata, guard pages, and hardware memory tagging (such as ARM MTE) to sever spatial adjacency between untrusted I/O buffers and sensitive control or connection structs, degrading both static and adaptive heap primitives.",
+        "layer": "ALLOCATOR",
+        "name": "Type-Isolated & Hardened Heap Allocators"
+      },
+      {
+        "detail": "Confine NGINX worker processes with unprivileged accounts, strict seccomp-bpf syscall filters, and container/namespace boundaries while monitoring for anomalous single-connection HTTP/2 flow-control churn and repeated worker crashes that signal active probing.",
+        "layer": "SANDBOX",
+        "name": "Least-Privilege Worker Isolation & Telemetry"
+      }
+    ],
+    "realWorldImpact": [
+      "CVE-2026-123007 (F5 Advisory K000163926): Critical HTTP/2 flow-control integer underflow (CWE-191) and heap out-of-bounds read/write (CWE-787) in `ngx_http_v2_module`, spanning over a decade of NGINX Open Source releases (1.9.5–1.31.8), originally discovered by Ikotas Labs and fixed in NGINX 1.30.7 (stable) and 1.31.9 (mainline).",
+      "OpenAI \"Dynamic Weird Machine Programming\" (December 15, 2026): Dave Aitel demonstrated GPT-6 Cyber dynamically steering CVE-2026-123007 on a heavily loaded Rocky Linux NGINX server by reading live heap leaks and reasoning over NGINX source structures—succeeding consistently where hardcoded static scripts stalled under background traffic noise.",
+      "Rethinking Vulnerability Triage & Attack Complexity: The demonstration showed that adaptive AI-in-the-loop controllers erode the historical buffer between vulnerability disclosure and reliable exploitation, challenging triage workflows that deprioritize heap bugs based on assumed layout brittleness."
+    ]
+  },
+  "subtitle": "How an HTTP/2 flow-control integer underflow in NGINX (CVE-2026-123007) became the landmark testbed for closed-loop, model-in-the-loop weird-machine programming—turning noisy server heaps from a defensive barrier into an observable, steerable computational substrate."
+}

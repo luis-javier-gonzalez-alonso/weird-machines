@@ -1,0 +1,427 @@
+{
+  "architecture": {
+    "heading": "The MOV-Only Weird ISA",
+    "intro": "M/o/Vfuscator replaces the entire x86 execution model—arithmetic logic unit, status flags, conditional branches, and call stack—with a software-emulated virtual architecture expressed solely through x86 mov addressing modes, precomputed static tables, and OS exception dispatch.",
+    "isaTable": {
+      "headers": [
+        "Primitive",
+        "Host Mechanism",
+        "How It Works"
+      ],
+      "rows": [
+        [
+          "Arithmetic & Logic (ALU)",
+          "Precomputed 2D lookup tables (alu_add8l, alu_add8h, bitwise tables)",
+          "8-bit operands index nested pointer and byte arrays via scaled-index loads (mov ecx, [table + eax*4]; mov dl, [ecx + ebx]). 32-bit integer math and soft-float routines cascade bytewise with carry tables."
+        ],
+        [
+          "Equality & Comparisons",
+          "Scratch-memory address aliasing (Dolan's trick)",
+          "Writes 0 to [scratch + x], writes 1 to [scratch + y], and reads back [scratch + x]. Because aliasing overwrites slot x only when x == y, the read returns 1 on equality and 0 otherwise without cmp or EFLAGS."
+        ],
+        [
+          "Conditional Execution (Predication)",
+          "Global execution flag (on) & pointer-selector table (sel_on)",
+          "Every basic block runs linearly on every pass. When on == 0, destination pointers resolve through sel_on[0] to a dummy scratch location instead of real program memory, neutralizing inactive writes."
+        ],
+        [
+          "Control Flow & Dispatch",
+          "Flattened linear stream + virtual program counter (target)",
+          "A logical branch writes the next block identifier into a target slot and clears on. Downstream blocks test their own constant ID against target via MOV equality and re-enable on when matched."
+        ],
+        [
+          "Unbounded Loop (Clock)",
+          "Intentional SIGSEGV fault + registered POSIX signal handler",
+          "A deliberate faulting mov at the end of the linear stream raises SIGSEGV; a registered signal handler catches the trap and resets EIP to the top of the master loop (an optional compiler flag permits a trailing jmp instead)."
+        ],
+        [
+          "Stack & External Calls",
+          "Memory-resident stack pointer + signal-trapped trampoline (SIGILL / SIGSEGV)",
+          "Push/pop index updates are computed via lookup tables on an emulated stack, while external libc calls trigger a deliberate trap whose handler marshals emulated arguments into a native ABI invocation."
+        ]
+      ]
+    }
+  },
+  "id": "movfuscator",
+  "kicker": "Deep-Dive Chapter · One-Instruction Set Compilation & Data-Plane Computation",
+  "lab": {
+    "description": "Step through two conceptual M/o/Vfuscator primitives—2D lookup-table addition with zero ALU instructions and branchless real-vs-dummy predication closed by a SIGSEGV loop—then switch to Hardened / Invariant Analysis mode to see how static taint tracking, Z3 symbolic lifting (demovfuscator), and strict fault-loop policies dismantle the weird machine.",
+    "stepperConfig": {
+      "modeLabel": "Analysis & Policy Mode",
+      "modes": [
+        {
+          "id": "baseline",
+          "label": "Unrestricted MOV Execution (Baseline)"
+        },
+        {
+          "id": "hardened",
+          "label": "Hardened / Invariant Analysis (demovfuscator & Policy)"
+        }
+      ],
+      "presets": [
+        {
+          "id": "lut-add",
+          "name": "2D Lookup-Table Byte Addition",
+          "steps": [
+            {
+              "detail": "Load the first 8-bit addend (0x1A) from simulated program memory into register EAX using a plain data move; no ALU state or EFLAGS bits are touched.",
+              "kind": "read",
+              "op": "mov eax, [op_a]",
+              "state": [
+                {
+                  "note": "First 8-bit addend (decimal 26)",
+                  "slot": "EAX",
+                  "value": "0x0000001A"
+                },
+                {
+                  "note": "Unloaded operand register",
+                  "slot": "EBX",
+                  "value": "0x00000000"
+                },
+                {
+                  "note": "Row pointer not yet resolved",
+                  "slot": "ECX (row_ptr)",
+                  "value": "0x00000000"
+                },
+                {
+                  "note": "Output memory slot prior to write",
+                  "slot": "[dst_sum]",
+                  "value": "0x00"
+                }
+              ]
+            },
+            {
+              "detail": "Load the second 8-bit addend (0x27) into EBX so both operands are available as hardware index registers for x86 scaled memory addressing.",
+              "kind": "read",
+              "op": "mov ebx, [op_b]",
+              "state": [
+                {
+                  "note": "First 8-bit addend (26)",
+                  "slot": "EAX",
+                  "value": "0x0000001A"
+                },
+                {
+                  "note": "Second 8-bit addend (decimal 39)",
+                  "slot": "EBX",
+                  "value": "0x00000027"
+                },
+                {
+                  "note": "Row pointer not yet resolved",
+                  "slot": "ECX (row_ptr)",
+                  "value": "0x00000000"
+                },
+                {
+                  "note": "Output memory slot prior to write",
+                  "slot": "[dst_sum]",
+                  "value": "0x00"
+                }
+              ]
+            },
+            {
+              "detail": "Use x86 scaled-index addressing ([alu_add8l_ptrs + eax*4]) to fetch the base address of row 0x1A inside the precomputed 256x256 byte-addition table.",
+              "kind": "compute",
+              "op": "mov ecx, [alu_add8l_ptrs + eax*4]",
+              "state": [
+                {
+                  "note": "Row index (26)",
+                  "slot": "EAX",
+                  "value": "0x0000001A"
+                },
+                {
+                  "note": "Column index (39)",
+                  "slot": "EBX",
+                  "value": "0x00000027"
+                },
+                {
+                  "note": "Pointer to precomputed row 0x1A of alu_add8l",
+                  "slot": "ECX (row_ptr)",
+                  "value": "&alu_add8l_row_1A"
+                },
+                {
+                  "note": "Output memory slot prior to write",
+                  "slot": "[dst_sum]",
+                  "value": "0x00"
+                }
+              ]
+            },
+            {
+              "detail": "Dereference [ecx + ebx] to read the precomputed cell (0x1A + 0x27) mod 256 = 0x41. Memory address arithmetic inside the load unit has completely replaced the CPU adder.",
+              "hardenedAbort": "Invariant Lifting (demovfuscator / Z3): Static taint analysis detects constant read-only 2D lookup-table indirection on alu_add8l_ptrs[A][B]; SMT equivalence collapses the MOV gadget into a single native ADD(0x1A, 0x27) IR operation, stripping the obfuscation.",
+              "kind": "compute",
+              "op": "mov dl, [ecx + ebx]",
+              "state": [
+                {
+                  "note": "Row index (26)",
+                  "slot": "EAX",
+                  "value": "0x0000001A"
+                },
+                {
+                  "note": "Column index (39)",
+                  "slot": "EBX",
+                  "value": "0x00000027"
+                },
+                {
+                  "note": "Low-byte sum retrieved from table (decimal 65)",
+                  "slot": "DL (sum_byte)",
+                  "value": "0x41"
+                },
+                {
+                  "note": "Awaiting commit store",
+                  "slot": "[dst_sum]",
+                  "value": "0x00"
+                }
+              ]
+            },
+            {
+              "detail": "Store the table-derived byte 0x41 into [dst_sum]. A paired lookup into alu_add8h would similarly yield the carry byte (0x00) to cascade across higher bytes of a 32-bit word.",
+              "kind": "write",
+              "op": "mov [dst_sum], dl",
+              "state": [
+                {
+                  "note": "Computed sum byte (0x1A + 0x27 = 0x41)",
+                  "slot": "DL (sum_byte)",
+                  "value": "0x41"
+                },
+                {
+                  "note": "Committed result without executing ADD or altering EFLAGS",
+                  "slot": "[dst_sum]",
+                  "value": "0x41"
+                },
+                {
+                  "note": "Carry out from paired alu_add8h table (no overflow)",
+                  "slot": "carry_out",
+                  "value": "0x00"
+                },
+                {
+                  "note": "Native arithmetic instructions executed",
+                  "slot": "ALU Ops Used",
+                  "value": "0"
+                }
+              ]
+            }
+          ],
+          "summary": "Computes 0x1A + 0x27 = 0x41 exclusively through 2D precomputed lookup-table MOV loads, with zero ADD instructions or EFLAGS updates."
+        },
+        {
+          "id": "branchless-sigsegv",
+          "name": "Branchless Predication & SIGSEGV Loop",
+          "steps": [
+            {
+              "detail": "Evaluate whether the current basic block (ID 0x02) matches the virtual program counter target (0x05) using Dolan's aliasing trick: write 0 to [scratch + 0x02], then write 1 to [scratch + 0x05]. Because 0x02 != 0x05, slot 0x02 is not overwritten.",
+              "kind": "compute",
+              "op": "mov [scratch+0x02], 0; mov [scratch+0x05], 1",
+              "state": [
+                {
+                  "note": "Current flattened block identifier",
+                  "slot": "block_id",
+                  "value": "0x02"
+                },
+                {
+                  "note": "Active virtual program counter target",
+                  "slot": "target",
+                  "value": "0x05"
+                },
+                {
+                  "note": "Distinct address preserved as 0 (not equal)",
+                  "slot": "[scratch+0x02]",
+                  "value": "0x00"
+                },
+                {
+                  "note": "Target slot overwritten with 1",
+                  "slot": "[scratch+0x05]",
+                  "value": "0x01"
+                }
+              ]
+            },
+            {
+              "detail": "Read back [scratch + 0x02] into the global execution-gating flag [on]. Because the read yields 0, this basic block is logically inactive even though the CPU must still fetch and execute its instructions.",
+              "kind": "write",
+              "op": "mov ebx, [scratch+0x02]; mov [on], ebx",
+              "state": [
+                {
+                  "note": "Execution-gating predicate (0 = inactive, 1 = active)",
+                  "slot": "[on]",
+                  "value": "0x00"
+                },
+                {
+                  "note": "Selector index mirrored in register EBX",
+                  "slot": "EBX",
+                  "value": "0x00000000"
+                },
+                {
+                  "note": "Real program variable remains untouched",
+                  "slot": "[real_var]",
+                  "value": "0x1337"
+                },
+                {
+                  "note": "Discard sink for inactive blocks",
+                  "slot": "[dummy_scratch]",
+                  "value": "0x0000"
+                }
+              ]
+            },
+            {
+              "detail": "Index into the two-entry pointer table sel_on using EBX (0): entry 0 returns &dummy_scratch, whereas entry 1 would have returned &real_var.",
+              "kind": "control",
+              "op": "mov ecx, [sel_on + ebx*4]",
+              "state": [
+                {
+                  "note": "Predicate remains false (inactive block)",
+                  "slot": "[on]",
+                  "value": "0x00"
+                },
+                {
+                  "note": "Multiplexed write target routed to dummy sink",
+                  "slot": "ECX (write_ptr)",
+                  "value": "&dummy_scratch"
+                },
+                {
+                  "note": "Pending block payload value",
+                  "slot": "EDX (new_val)",
+                  "value": "0xCAFE"
+                },
+                {
+                  "note": "Real program variable protected by redirection",
+                  "slot": "[real_var]",
+                  "value": "0x1337"
+                }
+              ]
+            },
+            {
+              "detail": "Execute the store unconditionally through ECX. The write lands in dummy_scratch, leaving real_var intact at 0x1337 and preserving branchless linear execution.",
+              "kind": "write",
+              "op": "mov [ecx], edx",
+              "state": [
+                {
+                  "note": "Unmodified real program state",
+                  "slot": "[real_var]",
+                  "value": "0x1337"
+                },
+                {
+                  "note": "Absorbed discarded write from inactive block",
+                  "slot": "[dummy_scratch]",
+                  "value": "0xCAFE"
+                },
+                {
+                  "note": "Pending target awaiting master-loop wraparound",
+                  "slot": "target",
+                  "value": "0x05"
+                },
+                {
+                  "note": "Control-flow branches executed so far",
+                  "slot": "JMP/Jcc Ops Used",
+                  "value": "0"
+                }
+              ]
+            },
+            {
+              "detail": "At the end of the linear MOV stream, dereference unmapped address 0x00000000 to trigger SIGSEGV. The registered signal handler intercepts the fault and resets EIP to the top of the master loop so block 0x05 can execute on the next pass.",
+              "hardenedAbort": "Fault-Loop Policy & CFG Analysis Halted: A hardened runtime sandbox forbids user-space SIGSEGV recovery loops (terminating on repeated null-pointer faults), while static taint analysis over [on] and sel_on reconstructs the original control-flow edges between blocks.",
+              "kind": "control",
+              "op": "mov eax, [0x00000000]  ; SIGSEGV Loop Trigger",
+              "state": [
+                {
+                  "note": "Fault raised intentionally to invoke signal dispatcher",
+                  "slot": "Signal",
+                  "value": "SIGSEGV (fault @ 0x0)"
+                },
+                {
+                  "note": "Signal handler rewrites saved EIP to master loop entry",
+                  "slot": "EIP (after handler)",
+                  "value": "&master_loop_start"
+                },
+                {
+                  "note": "Next pass will activate block 0x05 via aliasing equality",
+                  "slot": "target",
+                  "value": "0x05"
+                },
+                {
+                  "note": "Real variable preserved across inactive pass",
+                  "slot": "[real_var]",
+                  "value": "0x1337"
+                }
+              ]
+            }
+          ],
+          "summary": "Demonstrates how an inactive basic block avoids mutating real memory via sel_on dummy redirection, and how an intentional SIGSEGV fault closes the master loop without a jmp instruction."
+        }
+      ]
+    },
+    "title": "Interactive MOV-Only ALU & Branchless Predication Visualizer",
+    "type": "stepper"
+  },
+  "mechanics": {
+    "heading": "Step-by-Step Mechanics & Computational Boundaries",
+    "subsections": [
+      {
+        "body": "Stephen Dolan's 2013 proof begins from a sharp formal observation: any finite straight-line sequence of x86 mov instructions is merely a combinational circuit whose runtime is bounded by its length. To achieve Turing-completeness without self-modifying code, Dolan needed three ingredients—state storage, conditional state transitions, and unbounded iteration. x86 memory provides the tape and state storage, while x86 addressing modes plus memory aliasing provide conditional evaluation. By writing 0 to a scratch array at offset x and 1 at offset y, reading back offset x yields 1 if and only if x equals y. Combining this equality primitive with precomputed lookup tables lets a fixed sequence of mov instructions simulate one full transition step of a universal Turing machine; appending a single unconditional jmp back to the start supplies the unbounded clock required for non-termination.",
+        "code": "; Dolan's scratch-memory equality primitive (conceptual x86)\n; Input:  eax = x, ebx = y  (bounded indices into scratch[])\n; Output: ecx = 1 if (x == y), else 0\n\nmov byte ptr [scratch + eax], 0   ; mark slot x with 0\nmov byte ptr [scratch + ebx], 1   ; mark slot y with 1 (overwrites x iff x == y)\nmovzx ecx, byte ptr [scratch + eax] ; read back slot x -> boolean equality result",
+        "title": "Theoretical Foundation: Dolan's Memory-Aliasing & Table-Driven Turing Machine"
+      },
+      {
+        "body": "Translating Dolan's existence proof into a practical C compiler required overcoming the exponential blowup of naive lookup tables: a direct 32-bit binary addition table would require 2^64 entries. Christopher Domas's M/o/Vfuscator solves this inside a custom backend for the Little C Compiler (LCC) by decomposing 32-bit words into 8-bit bytes and chaining 256x256 static lookup tables (such as alu_add8l for the low sum byte and alu_add8h for the carry byte). Each 2D lookup requires two mov loads: the first uses scaled-index addressing ([table_ptrs + op_a*4]) to fetch a row pointer, and the second ([row_ptr + op_b]) reads the resulting byte. Subtraction, bitwise logic, shifts, multiplication, division, and even IEEE-754 floating-point operations (implemented via soft-float C libraries compiled through the same backend) all reduce to cascades of these byte-level table lookups. The computational boundary is purely one of time and space overhead—linearizing every instruction into dozens of memory fetches slows complex workloads like Doom to roughly one frame every seven hours.",
+        "code": "; Conceptual 8-bit table-lookup addition (low byte + carry byte)\n; Input:  eax = byte A, ebx = byte B\n\nmov ecx, [alu_add8l_ptrs + eax*4] ; fetch pointer to row A (sum table)\nmov dl,  [ecx + ebx]              ; dl = (A + B) & 0xFF\nmov ecx, [alu_add8h_ptrs + eax*4] ; fetch pointer to row A (carry table)\nmov dh,  [ecx + ebx]              ; dh = (A + B) >> 8   (0 or 1)",
+        "title": "ALU Without Arithmetic: Cascading 8-Bit Lookup Tables & Soft-Float"
+      },
+      {
+        "body": "Because an exclusively mov-based program cannot execute conditional jumps (je, jne) or loop back-edges (jmp), M/o/Vfuscator flattens the entire program into a single master loop that linearly executes every basic block on every iteration. A global boolean flag (on) tracks whether the currently executing block matches the virtual program counter (target). Rather than skipping inactive blocks, every write routes its destination pointer through a two-entry selector table (sel_on): when on is 1, writes target real program variables; when on is 0, writes are redirected to a disposable dummy scratch buffer. To eliminate even Dolan's single trailing jmp, the end of the instruction stream performs an intentional faulting mov (triggering SIGSEGV), and a registered POSIX signal handler resets the instruction pointer back to the top of the loop (with SIGILL/SIGSEGV trampolines similarly bridging external libc calls). Crucially, this architecture obeys rigid structural invariants: every block must inspect target, toggle on, and index static selector and ALU tables—invariants that Kirsch and Jonischkeit's demovfuscator (REcon 2016) exploits with static taint analysis and Z3 SMT solving to reconstruct the original control-flow graph.",
+        "code": "; Conceptual branchless predicated store & fault-driven master loop\nmov eax, [on]                     ; eax = 1 if current block active, else 0\nmov ecx, [sel_on + eax*4]         ; ecx = &real_var (if 1) or &dummy_scratch (if 0)\nmov [ecx], edx                    ; unconditional store; no-op on real state if on == 0\n\n; ... remaining flattened basic blocks ...\n\nmov eax, [0x00000000]             ; intentional SIGSEGV -> handler resets EIP to loop_start",
+        "title": "Branchless Predication, Signal-Driven Loops, and Formal Invariants"
+      }
+    ]
+  },
+  "originStory": {
+    "callout": {
+      "body": "Restricting an instruction stream to a single \"benign\" data-copy opcode imposes zero computational bound once x86 scaled-index memory addressing, writable memory aliasing, and an exception-driven fetch-execute clock are available.",
+      "title": "The Weird-Machine Threshold"
+    },
+    "codeExample": {
+      "caption": "Conceptual x86 MOV primitives: memory-aliasing equality (Dolan 2013) and 2D table-lookup arithmetic (M/o/Vfuscator 2015)",
+      "code": "; 1) Equality without CMP (returns 1 in ECX iff EAX == EBX)\nmov byte ptr [scratch + eax], 0\nmov byte ptr [scratch + ebx], 1\nmovzx ecx, byte ptr [scratch + eax]\n\n; 2) 8-bit Addition without ADD (returns (EAX + EBX) mod 256 in DL)\nmov ecx, [alu_add8l_ptrs + eax*4]\nmov dl,  [ecx + ebx]"
+    },
+    "heading": "From Formal OISC Theory to a Single-Instruction C Compiler",
+    "paragraphs": [
+      "In 2013, University of Cambridge researcher Stephen Dolan published \"mov is Turing-complete,\" answering a classic question in computability and computer architecture: how small a subset of a mainstream CISC instruction set is needed for universal computation without self-modifying code? Rather than inventing a bespoke One-Instruction Set Computer (OISC) such as SUBLEQ, Dolan proved that the ordinary x86 mov instruction—normally regarded as a passive data-transfer primitive—suffices to simulate an arbitrary Turing machine when paired with x86 memory addressing modes, precomputed lookup tables, and a single trailing unconditional jmp to permit non-termination.",
+      "Two years later, at REcon 2015 and DEF CON 23, security researcher Christopher Domas (xoreaxeaxeax) transformed Dolan's theoretical construction into M/o/Vfuscator, a full single-instruction ANSI C compiler built as a custom backend for the Little C Compiler (LCC). M/o/Vfuscator compiles standard C programs—complete with pointers, control flow, and software-emulated floating-point arithmetic—into x86 binaries containing exclusively mov instructions, famously demonstrating both a spinning 3D cube and a mov-only build of Doom running at roughly one frame every seven hours.",
+      "To remove even Dolan's lone trailing jmp, M/o/Vfuscator closes its flattened execution loop by issuing a deliberate faulting mov that raises SIGSEGV, relying on a registered signal handler to reset execution to the top of the instruction stream (with an optional compiler flag to emit a jmp loop instead). From a Language-Theoretic Security (LangSec) perspective, M/o/Vfuscator is a landmark cautionary artifact: it proves that syntactic opcode allowlists cannot bound computation when indirect addressing and feedback exist, yet its own rigid runtime invariants also demonstrate why syntactic obfuscation falls to semantic program analysis."
+    ]
+  },
+  "relatedIds": [
+    "mmu-pagefault",
+    "dop",
+    "srop",
+    "dwarf"
+  ],
+  "securityAndHardening": {
+    "heading": "Research Impact, Deobfuscation & Hardening Lessons",
+    "intro": "M/o/Vfuscator reshaped both reverse-engineering research and LangSec intuition: it demonstrated that data-movement instructions alone can express arbitrary programs, while subsequent deobfuscation work proved that obscuring syntax cannot hide the underlying mathematical invariants of a state machine.",
+    "mitigations": [
+      {
+        "detail": "Automated deobfuscators such as Kirsch and Jonischkeit's demovfuscator combine static taint analysis over control-gating symbols (on, sel_on, virtual target state) with Z3 SMT constraint solving to recover true inter-block reachability and collapse lookup-table sequences back into readable CFGs.",
+        "layer": "PARSER",
+        "name": "Semantic Lifting & SMT-Based CFG Recovery (demovfuscator)"
+      },
+      {
+        "detail": "Enforcing strict runtime signal and sandbox policies that prohibit user-space handlers from repeatedly recovering from fatal memory faults (such as SIGSEGV null dereferences or SIGILL trampolines) terminates fault-driven fetch-execute loops immediately.",
+        "layer": "SANDBOX",
+        "name": "Strict Fault-Handling & Signal-Loop Policies"
+      },
+      {
+        "detail": "Security boundaries and executable filters should verify formal state-transition bounds rather than relying on syntactic opcode allowlists; M/o/Vfuscator proves that allowing a single data-copy instruction with indirect indexing and a feedback path is already Turing-complete.",
+        "layer": "SPEC",
+        "name": "LangSec Semantic Verification Over Opcode Allowlists"
+      },
+      {
+        "detail": "Trusted in-kernel or sandboxed bytecode verifiers (following the eBPF verification model) enforce explicit, statically analyzable control-flow graphs, bound loop iterations, and forbid arbitrary pointer-to-control feedback, preventing flattened data-plane weird machines from passing verification.",
+        "layer": "COMPILER",
+        "name": "Structured CFG & Bounded-Execution Verification"
+      }
+    ],
+    "realWorldImpact": [
+      "2013 — Formal Proof (Stephen Dolan, University of Cambridge): Published \"mov is Turing-complete,\" proving that x86 mov with scaled-index addressing, scratch-memory aliasing, and a single jmp suffices to simulate an arbitrary Turing machine without arithmetic instructions or self-modifying code.",
+      "2015 — Single-Instruction C Compiler (Christopher Domas, REcon 2015 / DEF CON 23): Released M/o/Vfuscator (built on an LCC compiler backend), compiling full ANSI C programs—including soft-float arithmetic, a spinning 3D cube, and Doom (~1 frame per 7 hours)—exclusively into x86 mov instructions with a SIGSEGV loop handler.",
+      "2016 — Automated Control-Flow Recovery (Julian Kirsch & Clemens Jonischkeit, REcon 2016): Presented \"Movfuscator-Be-Gone\" and released demovfuscator, using static taint analysis and Z3 SMT solving over structural compiler invariants to recover control-flow graphs from M/o/Vfuscator binaries, including real CTF challenges from Hackover CTF, 0CTF, and Google CTF."
+    ]
+  },
+  "subtitle": "How Stephen Dolan's formal proof and Christopher Domas's LCC-based compiler turn x86's data-copy instruction into a Turing-complete, branchless machine—and how static taint analysis and Z3 unwind it."
+}

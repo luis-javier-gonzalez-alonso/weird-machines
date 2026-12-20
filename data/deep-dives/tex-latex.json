@@ -1,0 +1,354 @@
+{
+  "architecture": {
+    "heading": "The Weird ISA: TeX's Token-Rewriting Virtual Machine",
+    "intro": "Rather than parsing a static syntax tree, TeX processes documents as a live stream of typed tokens passing through a multi-stage interpreter. Each stage maps cleanly onto classical computer-architecture primitives—registers, control flow, self-modifying syntax, and host I/O—turning document compilation into general-purpose execution.",
+    "isaTable": {
+      "headers": [
+        "Primitive",
+        "Host Mechanism",
+        "How It Works"
+      ],
+      "rows": [
+        [
+          "State & Memory",
+          "\\count, \\dimen, \\toks registers & \\def / \\csname control sequences",
+          "Stores 32-bit signed integers, fixed-point dimensions, arbitrary token lists, and dynamically named macros inside TeX's internal hash table and save stack."
+        ],
+        [
+          "Program Counter & Clock",
+          "Mouth / gullet / stomach token-processing loop",
+          "Tokenizes characters in the mouth, recursively expands expandable tokens from left to right in the gullet, and executes unexpandable primitives in the stomach until the input stream empties."
+        ],
+        [
+          "Data & Code Rewriting",
+          "\\def, \\edef, \\expandafter, \\noexpand",
+          "Defines parameterized token-substitution rules and explicitly controls evaluation order (lazy vs. eager expansion) across the lookahead token queue."
+        ],
+        [
+          "Conditional Branching",
+          "\\ifnum, \\ifx, \\ifcat, \\else, \\fi",
+          "Evaluates integer comparisons, token equivalence, or category-code equality in the gullet, discarding the untaken token branch before it reaches the stomach."
+        ],
+        [
+          "Dynamic Lexer Mutability",
+          "\\catcode (category codes 0–15) & active characters",
+          "Reassigns character classes at parse time so a document can alter escape symbols, grouping delimiters, or macro-triggering characters mid-compilation."
+        ],
+        [
+          "Host I/O Boundary",
+          "\\input, \\openin, \\openout, \\write18 (and Lua hooks in LuaTeX)",
+          "Bridges macro expansion to host filesystem reads/writes and external process spawning whenever engine configuration or command-line flags leave those primitives unrestricted."
+        ]
+      ]
+    }
+  },
+  "id": "tex-latex",
+  "kicker": "Deep-Dive Chapter · Document Macro Engines",
+  "lab": {
+    "description": "Step through how TeX's mouth, gullet, and stomach evaluate recursive macros and resolve compiler I/O primitives—then switch to Hardened mode to observe how texmf.cnf policies, restricted shell-escape, and sandbox execution budgets contain the engine.",
+    "stepperConfig": {
+      "modeLabel": "Compiler Policy",
+      "modes": [
+        {
+          "id": "baseline",
+          "label": "Unrestricted TeX Engine (Baseline)"
+        },
+        {
+          "id": "hardened",
+          "label": "Hardened TeX Pipeline (texmf.cnf + Sandbox)"
+        }
+      ],
+      "presets": [
+        {
+          "id": "recursive-macro-loop",
+          "name": "Recursive Macro Loop & Resource Budget",
+          "steps": [
+            {
+              "detail": "TeX's stomach registers the macro definition \\step in the control-sequence hash table and initializes integer register \\count0 to 3.",
+              "kind": "write",
+              "op": "\\def\\step{...} & \\count0=3",
+              "state": [
+                {
+                  "note": "Loop counter initialized in stomach",
+                  "slot": "\\count0",
+                  "value": "3"
+                },
+                {
+                  "note": "Macro body bound in hash table",
+                  "slot": "Hash[\\step]",
+                  "value": "\\ifnum\\count0>0 ... \\fi"
+                },
+                {
+                  "note": "Pending entry call in gullet",
+                  "slot": "Token Queue",
+                  "value": "\\step"
+                }
+              ]
+            },
+            {
+              "detail": "The gullet expands \\step and evaluates \\ifnum\\count0>0; since 3 > 0 is true, TeX retains the true branch and prepares to emit the current register value.",
+              "kind": "control",
+              "op": "\\ifnum\\count0>0 [TRUE]",
+              "state": [
+                {
+                  "note": "Evaluated against 0 (true)",
+                  "slot": "\\count0",
+                  "value": "3"
+                },
+                {
+                  "note": "Active conditional depth in gullet",
+                  "slot": "If-Stack Depth",
+                  "value": "1"
+                },
+                {
+                  "note": "Next tokens scheduled for execution",
+                  "slot": "Token Queue",
+                  "value": "\\the\\count0 \\advance\\count0 by -1 \\afterelsefi\\step ..."
+                }
+              ]
+            },
+            {
+              "detail": "The gullet expands \\the\\count0 into character token '3' for typesetting, and the stomach executes \\advance\\count0 by -1 to mutate the register in place.",
+              "kind": "compute",
+              "op": "\\advance\\count0 by -1",
+              "state": [
+                {
+                  "note": "Register decremented in stomach",
+                  "slot": "\\count0",
+                  "value": "2"
+                },
+                {
+                  "note": "Typeset token appended to horizontal list",
+                  "slot": "Output List",
+                  "value": "\"3 \""
+                },
+                {
+                  "note": "Tail-call helper ready in gullet",
+                  "slot": "Token Queue",
+                  "value": "\\afterelsefi\\step\\else halt.\\fi"
+                }
+              ]
+            },
+            {
+              "detail": "The tail-recursion helper consumes the unused \\else branch and closes \\fi before re-invoking \\step, demonstrating O(1)-stack recursion purely through token rewriting.",
+              "kind": "control",
+              "op": "\\afterelsefi -> \\fi\\step",
+              "state": [
+                {
+                  "note": "Next iteration state",
+                  "slot": "\\count0",
+                  "value": "2"
+                },
+                {
+                  "note": "Closed cleanly before recursive call",
+                  "slot": "If-Stack Depth",
+                  "value": "0"
+                },
+                {
+                  "note": "Recursive invocation back at head of queue",
+                  "slot": "Token Queue",
+                  "value": "\\step (tail call)"
+                }
+              ]
+            },
+            {
+              "detail": "If an untrusted document omits a termination guard or constructs an exponential expansion (e.g., self-doubling macros), the baseline engine loops until host CPU or TeX memory pools are exhausted.",
+              "hardenedAbort": "Hardened sandbox aborted compilation: container CPU timeout (cgroup/ulimit) and TeX main_memory/pool_size caps terminated runaway macro expansion cleanly.",
+              "kind": "compute",
+              "op": "Unbounded Expansion / Non-Termination",
+              "state": [
+                {
+                  "note": "Macro expansion grows without halting bound",
+                  "slot": "Expansion Steps",
+                  "value": "∞ (unbounded)"
+                },
+                {
+                  "note": "TeX main_memory & pool_size saturated",
+                  "slot": "Pool Usage",
+                  "value": "100% (exhausted)"
+                },
+                {
+                  "note": "No external deadline enforced in baseline mode",
+                  "slot": "Engine Status",
+                  "value": "CPU/Memory Exhaustion"
+                }
+              ]
+            }
+          ],
+          "summary": "Traces how TeX's gullet and stomach execute a tail-recursive macro using \\count0 and \\ifnum—and how external resource budgets halt non-terminating expansions."
+        },
+        {
+          "id": "compiler-io-boundary",
+          "name": "Dynamic Tokens & Compiler I/O Boundary",
+          "steps": [
+            {
+              "detail": "TeX's mouth reads source characters from an untrusted .tex submission and pairs each character with its active category code (0–15) to form tokens.",
+              "kind": "read",
+              "op": "Mouth Tokenization (\\catcode)",
+              "state": [
+                {
+                  "note": "Escape, group, and letter classes active",
+                  "slot": "\\catcode Table",
+                  "value": "\\=0, {=1, }=2, a-z=11"
+                },
+                {
+                  "note": "Raw source transformed into typed tokens",
+                  "slot": "Token Stream",
+                  "value": "[\\csname, ..., \\endcsname]"
+                },
+                {
+                  "note": "Static source string checks run before lexing",
+                  "slot": "Source Filter",
+                  "value": "No literal keyword match"
+                }
+              ]
+            },
+            {
+              "detail": "The gullet expands \\csname ... \\endcsname to synthesize a control-sequence token dynamically at compile time, illustrating why naive regex blocklists on raw .tex text cannot reliably bound TeX's behavior.",
+              "kind": "compute",
+              "op": "\\csname ... \\endcsname Synthesis",
+              "state": [
+                {
+                  "note": "Control sequence constructed at expansion time",
+                  "slot": "Synthesized CS",
+                  "value": "<resolved I/O primitive>"
+                },
+                {
+                  "note": "Regex/text sanitization bypassed by expansion",
+                  "slot": "Source Filter",
+                  "value": "Ineffective against Turing-complete macros"
+                },
+                {
+                  "note": "Execution proceeds to engine boundary check",
+                  "slot": "Enforcement Layer",
+                  "value": "TeX Engine / texmf.cnf"
+                }
+              ]
+            },
+            {
+              "detail": "The compiled document requests a file read via \\openin or \\input targeting a path outside the authorized project directory; under openin_any = a, the baseline engine honors any host-readable path.",
+              "hardenedAbort": "Blocked by texmf.cnf (openin_any = p): paranoid input policy rejects parent-directory traversal (..) and paths outside the authorized project and TEXMF trees.",
+              "kind": "read",
+              "op": "Out-of-Tree File Request (\\openin / \\input)",
+              "state": [
+                {
+                  "note": "Requested path lies outside working directory",
+                  "slot": "Target Path",
+                  "value": "<parent or absolute host path>"
+                },
+                {
+                  "note": "Baseline configuration permits arbitrary readable files",
+                  "slot": "openin_any",
+                  "value": "a (any)"
+                },
+                {
+                  "note": "File contents flow into macro token stream",
+                  "slot": "I/O Result",
+                  "value": "Allowed in baseline"
+                }
+              ]
+            },
+            {
+              "detail": "When shell-escape is enabled (--shell-escape / shell_escape = t) or an unpatched scripting engine exposes unrestricted process hooks (as in LuaTeX CVE-2023-32700), compilation crosses into host command execution.",
+              "hardenedAbort": "Blocked by --no-shell-escape (shell_escape = f) and patched LuaTeX >= 1.17.0: external command spawning is disabled and unrestricted io.popen is removed.",
+              "kind": "control",
+              "op": "External Process Boundary (\\write18 / LuaTeX)",
+              "state": [
+                {
+                  "note": "Baseline engine permits external command invocation",
+                  "slot": "shell_escape",
+                  "value": "t (unrestricted)"
+                },
+                {
+                  "note": "Compilation boundary crossed into OS process table",
+                  "slot": "Host Boundary",
+                  "value": "External Process Spawned"
+                },
+                {
+                  "note": "Defense requires engine policy + container isolation",
+                  "slot": "Containment",
+                  "value": "None in baseline"
+                }
+              ]
+            }
+          ],
+          "summary": "Demonstrates why static source filters cannot bound TeX's dynamic token synthesis (\\csname) and how texmf.cnf policies and patched engines enforce the host I/O boundary."
+        }
+      ]
+    },
+    "title": "TeX Macro-Expansion & Compiler Policy Trace Lab",
+    "type": "stepper"
+  },
+  "mechanics": {
+    "heading": "Step-by-Step Mechanics & Computational Boundaries",
+    "subsections": [
+      {
+        "body": "In The TeXbook (1984), Donald Knuth formalized TeX's execution model as an anatomical pipeline: the eyes read raw input characters, the mouth tokenizes characters into (character, category code) pairs and control sequences, the gullet performs recursive macro and conditional expansion, and the stomach executes unexpandable primitive commands (register assignments, box construction, and I/O) before the intestines emit final output pages (DVI or PDF). A crucial architectural subtlety is the strict separation between expandable tokens (macros, \\if* conditionals, \\expandafter, \\the, \\csname) and unexpandable primitives (\\def, \\count assignments, \\advance). Because expansion happens strictly left-to-right in the gullet before unexpandable tokens reach the stomach, TeX programmers use \\expandafter chains to reach past one token and force evaluation of a subsequent token first—effectively implementing explicit continuation-passing and evaluation-order control inside a token queue.",
+        "code": "% Reordering evaluation in the gullet with \\expandafter:\n% Expand \\the\\count0 BEFORE \\process sees its argument token.\n\\expandafter\\process\\expandafter{\\the\\count0}\n\n% Evaluation trace:\n% 1. First \\expandafter skips \\process, triggers second \\expandafter.\n% 2. Second \\expandafter skips '{', expands \\the\\count0 -> '42'.\n% 3. Gullet now holds: \\process{42}",
+        "title": "Mouth, Gullet, and Stomach: A Multi-Stage Token Machine"
+      },
+      {
+        "body": "TeX's computational universality is not merely theoretical; it has been demonstrated repeatedly through substantial software systems written entirely in macros. In 1990, Andrew Marc Greene published BASIX in TUGboat (Vol. 11, No. 3, pp. 381–392), a complete BASIC interpreter implemented solely in TeX macros that tokenized user input, maintained program lines and variables in dynamically constructed control sequences, and evaluated arithmetic and control flow during compilation. Eighteen years later, Stephen Hicks won the Judges' Prize at the 2008 ICFP Programming Contest by writing a Mars rover navigation controller and simulator in pure TeX—whose compilation simultaneously computed rover control decisions and typeset a PostScript map of the rover's path. Because TeX supports arbitrary-length token lists, conditional branching, and dynamic symbol creation via \\csname...\\endcsname, even restricted subsets of its gullet can simulate Turing machines or combinatory logic without invoking external scripts.",
+        "title": "Turing Completeness in Practice: BASIX and the ICFP Mars Rover"
+      },
+      {
+        "body": "From a Language-Theoretic Security (LangSec) perspective, TeX is a textbook example of an input format whose recognizer requires full Turing-complete computation. Mutable category codes (\\catcode) allow a document to redefine its own lexical grammar on the fly, while \\csname and \\expandafter allow control-sequence names to be assembled dynamically from arbitrary token expressions. Consequently, static source-level sanitizers—such as regular expressions or keyword blocklists scanning raw .tex files for forbidden commands—are provably incomplete and easily bypassed by equivalent macro rewrites. Beyond soundness of filtering, compiling untrusted TeX exposes two distinct risk classes: algorithmic denial of service (infinite recursion or exponential macro expansion exhausting CPU time, main_memory, or save_size) and boundary escapes where file primitives (\\input, \\openin, \\openout), shell-escape (\\write18), or embedded scripting runtimes (such as Lua in LuaTeX) bridge macro execution to the underlying operating system.",
+        "title": "The LangSec Boundary: Unfilterable Syntax and Compiler Attack Surface"
+      }
+    ]
+  },
+  "originStory": {
+    "callout": {
+      "body": "By unifying a dynamically mutable lexer (\\catcode), recursive parameterized macro expansion (\\def, \\expandafter), conditionals (\\ifnum, \\ifx), and arithmetic registers inside a single document processor, TeX erases the boundary between passive markup and executable software—making every .tex compilation an invocation of a Turing-complete machine.",
+      "title": "The Weird-Machine Threshold"
+    },
+    "codeExample": {
+      "caption": "Pure TeX tail-recursive loop using a count register and a conditional-closing helper macro (evaluates during compilation with O(1) conditional-stack depth).",
+      "code": "\\def\\afterelsefi#1\\else#2\\fi{\\fi#1}\n\\newcount\\n\n\\def\\countdown{%\n  \\ifnum\\n>0\n    \\the\\n\\space\n    \\advance\\n by -1\n    \\afterelsefi\\countdown\n  \\else\n    halt.%\n  \\fi\n}\n\\n=3 \\countdown  % Expands and typesets: 3 2 1 halt."
+    },
+    "heading": "Why a Typesetting System Became a Token-Rewriting Computer",
+    "paragraphs": [
+      "Donald Knuth created TeX in 1978 (later documenting its complete semantics in The TeXbook, 1984) to produce publication-grade mathematical typography for The Art of Computer Programming. Because scientific books require reusable notation, automated section numbering, cross-references, and layout decisions contingent on page geometry, Knuth built TeX around an extensible macro-expansion language rather than a fixed declarative markup grammar. With Leslie Lamport's LaTeX macro package, .tex source files became the standard interchange format across academia, preprint archives, and technical publishing.",
+      "To support programmable typography without requiring a separate host scripting language, Knuth equipped TeX with a multi-stage processing model—eyes, mouth, gullet, and stomach—capable of mutating its own lexer rules (\\catcode), defining recursive macros (\\def), branching on register or token comparisons (\\ifnum, \\ifx), and performing integer arithmetic (\\count, \\advance). Although designed to format equations and bibliographies, those primitives combine into an unrestricted, Turing-complete string- and token-rewriting system.",
+      "From a Language-Theoretic Security standpoint, this expressiveness creates a fundamental tension whenever TeX or LaTeX is deployed in multi-tenant pipelines—such as online collaborative editors, automated homework graders, preprint compilers, or web equation renderers. Accepting an untrusted .tex file means accepting an arbitrary program whose syntax cannot be reliably audited by static string filters and whose compilation must be treated as untrusted code execution."
+    ]
+  },
+  "relatedIds": [
+    "cpp-templates",
+    "ghostscript",
+    "html-css",
+    "sed"
+  ],
+  "securityAndHardening": {
+    "heading": "Real-World Impact & Defenses",
+    "intro": "Because TeX engines execute Turing-complete documents and historically expose file and process primitives for build automation, online LaTeX compilation pipelines have repeatedly suffered from file disclosure, resource exhaustion, and remote command execution. Reliable defense requires engine-level policy enforcement combined with operating-system isolation rather than source-level input filtering.",
+    "mitigations": [
+      {
+        "detail": "Invoke TeX engines with --no-shell-escape and set shell_escape = f in texmf.cnf for untrusted compilations so \\write18 and external command execution are disabled inside the engine rather than filtered with fragile regex blocklists.",
+        "layer": "COMPILER",
+        "name": "Disable Shell Escape (--no-shell-escape / shell_escape = f)"
+      },
+      {
+        "detail": "Configure openin_any = p and openout_any = p in texmf.cnf so TeX's file primitives (\\input, \\openin, \\openout) reject dotfiles, parent-directory traversal (..), and arbitrary absolute paths outside authorized project and TEXMF directories.",
+        "layer": "COMPILER",
+        "name": "Paranoid File-Access Policy (openin_any = p, openout_any = p)"
+      },
+      {
+        "detail": "Run untrusted .tex builds inside disposable, unprivileged, network-isolated containers (Linux namespaces, seccomp-bpf, read-only root filesystems) with strict wall-clock timeouts, CPU quotas, and memory cgroups to bound both non-terminating macro loops and zero-day engine escapes.",
+        "layer": "SANDBOX",
+        "name": "Ephemeral, Resource-Bounded Build Containers"
+      },
+      {
+        "detail": "Keep TeX distributions updated (LuaTeX >= 1.17.0, TeX Live >= 2023 r66984, MiKTeX >= 23.5) to close engine-level bypasses, and use non-Turing-complete math-subset parsers whenever an application only needs to render isolated formulas rather than compile full LaTeX documents.",
+        "layer": "SPEC",
+        "name": "Patch Engine Runtimes & Prefer Restricted Math Subsets"
+      }
+    ],
+    "realWorldImpact": [
+      "Turing-Completeness Milestones (1990 & 2008): Andrew Marc Greene's BASIX (TUGboat, Vol. 11, No. 3, 1990) implemented a full BASIC interpreter in pure TeX macros, and Stephen Hicks won the 2008 ICFP Programming Contest Judges' Prize with a Mars rover controller written entirely in TeX—demonstrating empirically that TeX documents are full programs.",
+      "CVE-2023-32700 (LuaTeX Arbitrary Command Execution): A high-severity flaw in luatex-core.lua exposed the original, unrestricted Lua io.popen function, allowing untrusted TeX files to execute arbitrary shell commands despite shell-escape restrictions. Patched in LuaTeX 1.17.0, TeX Live 2023 (r66984), and MiKTeX 23.5.",
+      "CVE-2020-37012 (Tea LaTeX v1.0 Pipeline RCE): Unauthenticated remote OS command execution in the /api.php tex2png conversion endpoint underscored the recurring security hazard of exposing web-facing LaTeX compilation services without strict command isolation and sandboxing."
+    ]
+  },
+  "subtitle": "Donald Knuth's 1978 typesetting engine executes a Turing-complete token-rewriting macro processor during document compilation, turning untrusted .tex source files into full programs that challenge static sanitization and require engine-level policy and sandbox isolation."
+}

@@ -1,0 +1,126 @@
+{
+  "architecture": {
+    "heading": "The Emergent Collision-Based Architecture",
+    "intro": "Conway’s Game of Life exposes no registers, instruction pointer, or control-flow opcodes. Every computational primitive must be synthesized out of spatial patterns whose local Moore-neighborhood transitions interact predictably across synchronous generations.",
+    "isaTable": {
+      "headers": [
+        "Primitive",
+        "Host Mechanism",
+        "How It Works"
+      ],
+      "rows": [
+        [
+          "Clock & Pulse Source",
+          "Gosper Glider Gun (period-30 oscillator)",
+          "A stationary 36-cell pattern discovered by Bill Gosper in November 1970 that resets every 30 generations and emits a steady diagonal stream of 5-cell gliders, serving as both a master clock and constant-1 signal generator."
+        ],
+        [
+          "Signal Wire / Data Bus",
+          "Diagonal Glider Lanes (c/4) & Reflectors",
+          "Each 5-cell glider translates one cell diagonally every 4 generations (speed c/4). Presence or absence of a glider in a synchronized period-30 slot encodes a binary 1 or 0, while still-life reflector circuits steer streams around corners."
+        ],
+        [
+          "Boolean Logic Gates",
+          "Glider Collisions & Fishhook Eaters",
+          "Colliding an input glider stream head-on with a constant gun stream annihilates matching gliders to realize a NOT gate; fan-out splitters and stationary fishhook eaters absorb waste gliders to compose functionally complete AND and OR gates."
+        ],
+        [
+          "Memory & Registers",
+          "Sliding-Block Memory & Glider Loops",
+          "Unbounded counters store integers as the physical displacement of a 2×2 still-life block pushed or pulled by coordinated glider salvos, while fixed-capacity bits circulate continuously inside closed reflector loops."
+        ],
+        [
+          "Programmable Virtual Cell",
+          "OTCA Metapixel (2048×2048 tile, p35328)",
+          "Brice Due’s 2006 macro-cell encodes any outer-totalistic B/S rule in internal eater lookup tables, exchanges neighbor state via spaceships across a 5-cell overlap boundary, and updates its visual state once every 35,328 generations."
+        ],
+        [
+          "Stored-Program CPU Stack",
+          "VarLife 8-State CA + 16-bit QFTASM RISC CPU",
+          "The 2017 QuestForTetris architecture compiles Cogol source code into QFTASM instructions executed by a 16-bit Harvard-architecture RISC CPU laid out in an 8-state VarLife automaton, which is tiled onto OTCA metapixels inside raw B3/S23 Life."
+        ]
+      ]
+    }
+  },
+  "id": "game-of-life",
+  "kicker": "Deep-Dive Chapter · Emergent Cellular Computation",
+  "lab": {
+    "description": "Experiment directly on a live 44×28 B3/S23 grid preloaded with Bill Gosper’s period-30 glider gun, a glider-and-fishhook-eater signal sink, and a period-3 pulsar clock. Step generation-by-generation, run continuously, or click individual cells to perturb trajectories and observe how strict phase timing governs collision-based logic.",
+    "labKey": "gameOfLife",
+    "title": "Interactive B3/S23 Cellular Automaton & Glider-Logic Lab",
+    "type": "custom"
+  },
+  "mechanics": {
+    "heading": "Step-by-Step Mechanics & Constructions",
+    "subsections": [
+      {
+        "body": "Every cell updates simultaneously from generation t to t+1 using only the count of live cells among its eight Moore neighbors. Within this uniform physics, the 5-cell glider is the smallest self-propagating packet: it cycles through four phases while shifting one cell horizontally and one cell vertically every four generations (diagonal speed c/4). To compute with gliders, designers discretize time into periodic slots—commonly multiples of 30 generations matching the Gosper glider gun—so a pulse in slot k represents logical 1 and an empty slot represents logical 0. Inverting a bit requires no dedicated inverter hardware: intersecting the data stream at 90 degrees with a continuous stream from a glider gun causes every incoming 1-glider to collide destructively with a gun glider, leaving clean emptiness, while every 0-slot allows the gun glider to pass through undisturbed. Combining this NOT primitive with glider duplicators, Herschel-conduit reflectors, and stationary fishhook eaters yields functionally complete Boolean logic.",
+        "code": "Synchronized Glider-Collision NOT Gate (period-30 slots):\n\n  Constant 1 Stream (Gosper Gun) :  [G]---[G]---[G]---[G]---> (heading SE)\n                                     |     |     |     |\n  Input Data Stream (1, 0, 1, 0) :  [G]   [ ]   [G]   [ ]     (heading SW)\n                                     X     |     X     |\n                                  (annih.) v  (annih.) v\n  Output Stream (0, 1, 0, 1)     :  [ ]---[G]---[ ]---[G]---> (inverted bit)\n\n  Waste Cleanup: Any unneeded glider lane terminates into a 7-cell fishhook\n                 eater still life, which absorbs the glider and self-repairs.",
+        "title": "B3/S23 Transitions and Collision-Based Glider Logic"
+      },
+      {
+        "body": "Universal computation requires unbounded memory in addition to combinational gates. In Winning Ways for Your Mathematical Plays (1982), Elwyn Berlekamp, John Conway, and Richard Guy proved that Life is Turing-universal by designing a Minsky-style register machine. Each unbounded integer register is represented by a stationary 2×2 block sitting along a diagonal track; precisely timed salvos of gliders push the block outward to increment the register, pull it inward to decrement it, and probe whether it rests at the zero-boundary position to drive conditional branching. Moving from theoretical proof to explicit simulation, Paul Rendell constructed a working 3-state, 3-symbol Turing machine in Life in April 2000 (detailed in Springer’s Collision-Based Computing, 2002), replacing abstract register tracks with glider-encoded tape stacks and a physical finite-state transition array. In February 2010, Rendell extended this architecture into a full Universal Turing Machine featuring a 13-state, 8-symbol finite-state controller capable of executing an encoded machine description directly from its tape.",
+        "title": "From Berlekamp–Conway–Guy (1982) to Paul Rendell’s Turing Machines (2000 & 2010)"
+      },
+      {
+        "body": "Rather than wiring massive algorithms directly from fragile glider collisions, Life engineers introduced hardware virtualization. In 2006, Brice Due designed the Outer Totalistic Cellular Automaton (OTCA) metapixel: a 2048×2048 logical tile (2058×2058 physical bounding box with a 5-cell neighbor overlap) that completes one macro-generation every 35,328 base generations. Each metapixel broadcasts its binary state to its eight orthogonal and diagonal neighbors via spaceship signals, sums the incoming neighbor counts, and consults reconfigurable internal eater arrays encoding any outer-totalistic Birth/Survival rule—including B3/S23 itself for true Life-in-Life self-simulation. In 2017, the QuestForTetris (QFT) team (PhiNotPi, El’endia Starman, K Zhang, et al.) exploited this programmability to build a full computing stack: they wrote Tetris in a high-level language called Cogol, compiled it to QFTASM assembly for a custom 16-bit Harvard-architecture RISC CPU, implemented that CPU in an 8-state cellular automaton called VarLife, and compiled every VarLife cell into an OTCA metapixel—producing a playable 2,940,928 × 10,295,296-cell Game of Life pattern.",
+        "code": "Full-Stack Emergent Virtualization Hierarchy (QuestForTetris, 2017):\n\n  Layer 5  |  Tetris Game Logic        (Written in Cogol high-level language)\n           v  [Cogol Compiler]\n  Layer 4  |  QFTASM Machine Code      (Assembly for 16-bit RISC ISA, e.g. MNZ)\n           v  [Hardware Execution]\n  Layer 3  |  16-bit RISC Harvard CPU  (ALU, RAM, ROM, display & input buses)\n           v  [Circuit Synthesis]\n  Layer 2  |  VarLife Automaton        (Custom 8-state wire & logic rule set)\n           v  [Macro-Cell Tiling]\n  Layer 1  |  OTCA Metapixels          (2048×2048 logical tiles, period 35,328)\n           v  [Base Physics]\n  Layer 0  |  Conway’s Game of Life    (Raw 2-state B3/S23 grid: 2.94M × 10.30M)",
+        "title": "Recursive Virtualization: OTCA Metapixels (2006) and the QFT Tetris Stack (2017)"
+      }
+    ]
+  },
+  "originStory": {
+    "callout": {
+      "body": "No rule in Conway’s Game of Life mentions signals, wires, memory, or branching. Yet combining a local nonlinear threshold (birth on 3, survival on 2 or 3) with synchronous updates across an unbounded 2D lattice is sufficient to synthesize oscillators, traveling bits, destructive-interference gates, and unlimited memory—crossing directly into Turing universality.",
+      "title": "The Weird-Machine Threshold"
+    },
+    "codeExample": {
+      "caption": "Canonical B3/S23 Moore-neighborhood transition rule governing every cell simultaneously",
+      "code": "// State S(x, y, t) in {0, 1} on an infinite 2D integer lattice Z^2\nneighbors = sum_{dx in {-1,0,1}, dy in {-1,0,1}, (dx,dy) != (0,0)} S(x+dx, y+dy, t)\n\nS(x, y, t+1) =\n    1   if S(x, y, t) == 0 and neighbors == 3          // Birth (B3)\n    1   if S(x, y, t) == 1 and neighbors in {2, 3}     // Survival (S23)\n    0   otherwise                                      // Underpopulation or Overcrowding"
+    },
+    "heading": "Four Local Rules and the Emergent Universality Threshold",
+    "paragraphs": [
+      "John Horton Conway devised the Game of Life in 1970 to answer a foundational question in cellular automata theory inspired by John von Neumann’s earlier self-reproducing automata: how simple could a local transition rule on a two-dimensional binary grid be while still exhibiting unpredictable, arbitrarily complex behavior? Introduced to a broad audience in Martin Gardner’s October 1970 Scientific American column (“Mathematical Games,” Vol. 223, No. 4), Conway’s zero-player game updates every cell in lockstep based strictly on its eight immediate neighbors under rule B3/S23—a dead cell is born with exactly three live neighbors, a live cell survives with two or three, and all other cells die or remain dead.",
+      "At the time of Gardner’s article, Conway conjectured that no finite initial configuration could grow indefinitely and offered a $50 prize for a proof or counterexample. In November 1970, Bill Gosper and colleagues at MIT settled the question by discovering the Gosper glider gun, a period-30 oscillator that emits a new five-cell diagonal glider every 30 generations. That single discovery supplied the missing clock and infinite-growth signal generator needed to construct asynchronous and synchronous digital circuits entirely out of colliding patterns.",
+      "From the perspective of Language-Theoretic Security (LangSec) and computability theory, Conway’s Game of Life is the canonical proof that minimal, declarative, instruction-free state-transition rules can host full general-purpose computation. Because its initial grid configuration acts simultaneously as both passive data and active program, deciding whether an arbitrary finite pattern eventually dies out, stabilizes, or reaches a target cell state is formally equivalent to the Halting Problem—illustrating why small rule engines, layout systems, and parsers routinely harbor unintended weird machines once local feedback and unbounded state interact."
+    ]
+  },
+  "relatedIds": [
+    "wireworld",
+    "html-css",
+    "minecraft-redstone",
+    "factorio"
+  ],
+  "securityAndHardening": {
+    "heading": "Computational Boundaries, LangSec Lessons & Formal Containment",
+    "intro": "While Conway’s Game of Life is a mathematical automaton rather than a network-facing software parser, it provides the clearest theoretical demonstration of why minimal local rules defeat static behavioral prediction. In LangSec engineering, the exact same mechanics—local state transitions, feedback loops, and unbounded workspace—turn seemingly harmless configuration, rendering, and layout formats into undecidable execution substrates.",
+    "mitigations": [
+      {
+        "detail": "When designing declarative policy engines, document formats, or filter DSLs, restrict transition semantics to regular, acyclic, or strictly total computational classes so that equivalence, termination, and reachability remain statically decidable.",
+        "layer": "SPEC",
+        "name": "Constrain Rule Systems to Decidable Automata Classes"
+      },
+      {
+        "detail": "Confining Game of Life to a finite W×H grid collapses its computational power from a Turing machine to a finite-state machine of at most 2^(W·H) states; production evaluators for cellular, shader, or rule-based inputs must pair strict memory ceilings with hard step-count or generation budgets.",
+        "layer": "SANDBOX",
+        "name": "Bound Spatial State and Enforce Generation Budgets"
+      },
+      {
+        "detail": "Oscillators, glider guns, and memory loops rely on recurrent state feeding back into earlier cells across ticks. Enforcing a directed acyclic graph (DAG) dependency structure in spreadsheet evaluators, CSS/SVG pipelines, and template engines prevents persistent signal loops and emergent clocks.",
+        "layer": "PARSER",
+        "name": "Eliminate Feedback Cycles in Declarative Evaluators"
+      },
+      {
+        "detail": "By Rice’s Theorem, no general input filter can decide arbitrary semantic properties of configurations in a Turing-complete rule system. Where programmable rules are genuinely required, enforce statically verified termination (as in bounded verifiers) or explicit fuel/gas metering rather than blacklist-based input sanitization.",
+        "layer": "COMPILER",
+        "name": "Replace Heuristic Validation with Total or Fuel-Metered Semantics"
+      }
+    ],
+    "realWorldImpact": [
+      "1970–1982 (Foundational Universality): Following Martin Gardner’s October 1970 Scientific American column and Bill Gosper’s November 1970 glider gun, Berlekamp, Conway, and Guy proved in Winning Ways (1982) that B3/S23 can simulate an arbitrary register machine, establishing that long-term pattern fate is formally undecidable.",
+      "2000–2010 (Constructive Turing Machines): Paul Rendell built a concrete 3-state, 3-symbol Turing machine in Life in April 2000 (published in Springer’s Collision-Based Computing, 2002) and a 13-state, 8-symbol Universal Turing Machine in February 2010, demonstrating explicit, end-to-end Turing execution without relying on asymptotic proofs.",
+      "2006–2017 (Self-Virtualization & Full-Stack Computing): Brice Due’s 2006 OTCA metapixel (2048×2048, period 35,328) enabled arbitrary outer-totalistic self-simulation, which the QuestForTetris team leveraged in 2017 to compile Cogol and QFTASM onto a 16-bit RISC CPU running playable Tetris inside a 2,940,928 × 10,295,296-cell Game of Life pattern."
+    ]
+  },
+  "subtitle": "How four local Moore-neighborhood birth/survival rules on a 2D binary grid cross into Turing universality—supporting collision-based logic gates, Paul Rendell’s Turing machines, Brice Due’s self-simulating OTCA metapixel, and a full 16-bit RISC CPU running Tetris."
+}
