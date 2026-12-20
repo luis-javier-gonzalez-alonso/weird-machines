@@ -3,6 +3,15 @@ import { addCustomSpecimen, getSpecimenById, getSpecimens } from '../state/speci
 import { escapeHtml } from '../utils/html.js';
 import { showToast } from '../utils/toast.js';
 
+const LINK_TYPE_LABELS = {
+  paper: 'Paper ↗',
+  repo: 'Repo ↗',
+  demo: 'Demo ↗',
+  advisory: 'Advisory ↗',
+  spec: 'Spec ↗',
+  article: 'Article ↗',
+};
+
 export function initCatalog({ onLaunchLab, onJumpGuide }) {
   let activeCategory = 'ALL';
   let currentModalLabId = null;
@@ -62,7 +71,18 @@ export function initCatalog({ onLaunchLab, onJumpGuide }) {
     document.getElementById('mDefenses').textContent = s.defenses || 'Sandboxing & memory-safe parsing.';
 
     const linksWrap = document.getElementById('mLinksWrap');
-    if (s.links && s.links.length) {
+    const bib = (s.bibliography && s.bibliography.length) ? s.bibliography : [];
+    if (bib.length) {
+      linksWrap.style.display = 'block';
+      document.getElementById('mLinksList').innerHTML = bib.map((item) => `
+        <a class="bib-item" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">
+          <div class="bib-top">
+            <span class="bib-title">${escapeHtml(item.title)} ↗</span>
+            <span class="pill" style="background:var(--surface); border-color:var(--border-strong); color:var(--ink-muted);">${escapeHtml(item.type.toUpperCase())} · ${escapeHtml(item.year)}</span>
+          </div>
+          <div class="bib-meta">${escapeHtml(item.authors)} — ${escapeHtml(item.venue)}</div>
+        </a>`).join('');
+    } else if (s.links && s.links.length) {
       linksWrap.style.display = 'block';
       document.getElementById('mLinksList').innerHTML = s.links
         .map((lk) => `<a class="btn btn-sm" href="${escapeHtml(lk.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(lk.label)} ↗</a>`)
@@ -71,9 +91,30 @@ export function initCatalog({ onLaunchLab, onJumpGuide }) {
       linksWrap.style.display = 'none';
     }
 
+    const planWrap = document.getElementById('mPagePlanWrap');
+    if (s.dedicatedPage) {
+      planWrap.style.display = 'block';
+      const dp = s.dedicatedPage;
+      const badgeColor = dp.recommended ? '#059669' : '#7A7368';
+      const badgeText = dp.recommended ? `Recommended (${dp.priority} priority)` : 'Catalog Card + Modal';
+      const labLine = dp.proposedLab && dp.proposedLab !== 'None'
+        ? `<div><strong>Related Lab:</strong> ${escapeHtml(dp.proposedLab)}</div>`
+        : '';
+      document.getElementById('mPagePlan').innerHTML = `
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span class="pill" style="background:${badgeColor}18; color:${badgeColor}; border-color:${badgeColor}44;">${escapeHtml(badgeText)}</span>
+        </div>
+        <div>${escapeHtml(dp.rationale)}</div>
+        ${labLine}`;
+    } else {
+      planWrap.style.display = 'none';
+    }
+
     currentModalLabId = s.labId || null;
+    const hasGuide = Boolean(s.hasGuide);
     document.getElementById('mLaunchLab').style.display = currentModalLabId ? 'inline-flex' : 'none';
-    document.getElementById('mJumpGuide').style.display = s.hasGuide ? 'inline-flex' : 'none';
+    document.getElementById('mJumpGuide').style.display = hasGuide ? 'inline-flex' : 'none';
+    document.getElementById('mActionsWrap').style.display = (currentModalLabId || hasGuide) ? 'flex' : 'none';
     specimenModal.classList.add('open');
   }
 
@@ -105,10 +146,11 @@ export function initCatalog({ onLaunchLab, onJumpGuide }) {
       const accent = (CATEGORIES[s.category] || { color: '#4F46E5' }).color;
       const weirdness = s.weirdness || 4;
       const bolts = '⚡'.repeat(weirdness) + '<span style="opacity:0.25;">' + '⚡'.repeat(5 - weirdness) + '</span>';
-      const linksHtml = (s.links && s.links.length)
-        ? `<div class="card-links">${s.links.map((lk) => `
-            <a class="ext-pill" href="${escapeHtml(lk.url)}" target="_blank" rel="noopener noreferrer">
-              ${lk.type === 'repo' ? 'GitHub ↗' : lk.type === 'demo' ? 'Live Demo ↗' : 'Paper ↗'}
+      const sourceList = (s.bibliography && s.bibliography.length) ? s.bibliography : (s.links || []);
+      const linksHtml = sourceList.length
+        ? `<div class="card-links">${sourceList.slice(0, 3).map((lk) => `
+            <a class="ext-pill" href="${escapeHtml(lk.url)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(lk.title || lk.label || '')}">
+              ${LINK_TYPE_LABELS[lk.type] || 'Source ↗'}
             </a>`).join('')}</div>`
         : '';
 

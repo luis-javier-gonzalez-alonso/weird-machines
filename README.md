@@ -1,6 +1,6 @@
 # ⚡ The Weird Machines Atlas
 
-An interactive field guide, `printf (%n)` deep-dive, and curated repository of **59 Weird Machines** emerging from file formats, libc functions, fonts, protocols, compilers, CSS stylesheets, video games, and CPU hardware — built with zero external dependencies.
+An interactive field guide and verified repository of **59 Weird Machines** emerging from file formats, libc functions, fonts, protocols, compilers, CSS stylesheets, video games, and CPU hardware — built with zero external dependencies.
 
 ## Running Locally
 
@@ -48,7 +48,7 @@ weird-machines/
     │   └── html.js               # HTML escaping helper
     ├── components/
     │   ├── hero.js               # Mental model & Chomsky spectrum controls
-    │   ├── printfGuide.js        # printf (%n) deep-dive tabs
+    │   ├── printfGuide.js        # Standalone deep-dive guide modal for printf (%n)
     │   ├── catalog.js            # Filterable catalog, inspection modal & custom specimen form
     │   └── timeline.js           # Chronological timeline (1970–2026) & era filters
     └── labs/
@@ -62,10 +62,9 @@ weird-machines/
 ## Features
 
 - **Mental Model & Chomsky Spectrum**: Visual breakdown of mutable state, logic primitives, and feedback clocks from safe canonical streams to Turing-complete weird machines.
-- **Featured Deep-Dive (`printf %n`)**: Full Printf-Oriented Programming guide covering the ANSI C origin, POSIX ISA, boolean gates, Control-Flow Bending, and hardening. See also [`guides/printf-weird-machine.md`](guides/printf-weird-machine.md).
 - **4 Interactive Labs**:
   1. `printf (%n)` VM Simulator (with glibc `_FORTIFY_SOURCE=2` and MSVC hardening modes)
   2. Pure-CSS Rule 110 Gate & 5×4 Runner
   3. Polyglot X-Ray (PNG + PDF + ZIP)
   4. OpenType `GSUB` Ligature Engine (AtlasMon / Fontemon)
-- **Filterable Catalog & Timeline**: Search and filter 59 specimens across 7 categories, inspect their anatomy, or add custom specimens locally.
+- **Filterable Catalog, Verified Bibliography & Timeline**: Search and filter 59 specimens across 7 categories, inspect their anatomy, verified primary bibliography, and extended deep-dive guides (such as [`guides/printf-weird-machine.md`](guides/printf-weird-machine.md), accessible directly from the `printf (%n)` specimen card), or add custom specimens locally.

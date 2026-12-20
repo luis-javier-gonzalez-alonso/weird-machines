@@ -176,6 +176,10 @@
   gap: 14px;
 }
 
+.modal-wide {
+  max-width: 980px;
+}
+
 .anatomy-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 @media (max-width: 620px) { .anatomy-grid { grid-template-columns: 1fr; } }
 
@@ -193,6 +197,55 @@
   text-transform: uppercase;
   color: var(--ink-muted);
   margin-bottom: 4px;
+}
+
+.bib-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bib-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1.5px solid var(--border);
+  background: var(--bg-subtle);
+  transition: border-color 0.15s, transform 0.12s;
+}
+.bib-item:hover {
+  border-color: var(--cat-libc);
+  transform: translateY(-1px);
+}
+.bib-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bib-title {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.bib-meta {
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+}
+
+.page-plan-box {
+  background: var(--bg-subtle);
+  border: 1.5px solid var(--border);
+  border-radius: 9px;
+  padding: 11px 13px;
+  font-size: 0.82rem;
+  color: var(--ink-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
 }
 
 .toast {

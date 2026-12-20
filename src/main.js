@@ -10,7 +10,7 @@ async function bootstrap() {
   initTheme();
   initLabs();
 
-  initPrintfGuide({
+  const printfGuide = initPrintfGuide({
     onLaunchPrintfLab: () => {
       activateLab('lab1');
       document.getElementById('labs').scrollIntoView({ behavior: 'smooth' });
@@ -37,7 +37,7 @@ async function bootstrap() {
       document.getElementById('labs').scrollIntoView({ behavior: 'smooth' });
     },
     onJumpGuide: () => {
-      document.getElementById('printf-guide').scrollIntoView({ behavior: 'smooth' });
+      printfGuide.open();
     },
   });
 
