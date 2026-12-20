@@ -40,13 +40,15 @@
 .brand-icon {
   width: 32px;
   height: 32px;
-  border-radius: 8px;
-  background: var(--ink);
-  color: var(--bg);
-  display: grid;
-  place-items: center;
-  font-size: 1rem;
-  box-shadow: 2px 2px 0px var(--cat-libc);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.brand-icon img {
+  width: 32px;
+  height: 32px;
+  display: block;
 }
 
 .nav-links {

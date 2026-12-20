@@ -1,10 +1,8 @@
 import { CATEGORIES } from '../data/categories.js';
-import { initTheme } from '../utils/theme.js';
 import { escapeHtml } from '../utils/html.js';
 import { mountLabFromDeepDive } from '../labs/registry.js';
 
 async function initDeepDivePage() {
-  initTheme();
   const root = document.getElementById('deepDiveRoot');
   const specimenId = document.body.dataset.specimenId;
   if (!root || !specimenId) return;

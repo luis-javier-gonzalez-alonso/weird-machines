@@ -1,4 +1,3 @@
-import { initTheme } from './utils/theme.js';
 import { initSpecimensStore, onSpecimensChange } from './state/specimensStore.js';
 import { initHero } from './components/hero.js';
 import { initCatalog } from './components/catalog.js';
@@ -6,8 +5,6 @@ import { initTimeline } from './components/timeline.js';
 import { initDefenses } from './components/defenses.js';
 
 async function bootstrap() {
-  initTheme();
-
   try {
     await initSpecimensStore();
   } catch (err) {

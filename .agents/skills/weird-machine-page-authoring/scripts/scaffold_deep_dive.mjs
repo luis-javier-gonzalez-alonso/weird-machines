@@ -47,12 +47,13 @@ function buildHtml(specimen) {
   const title = `${specimen.name} — Deep Dive | The Weird Machines Atlas`;
   const desc = specimen.hook || specimen.summary;
   return `<!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeHtml(title)}</title>
   <meta name="description" content="${escapeHtml(desc)}" />
+  <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
   <link rel="stylesheet" href="../styles/main.css" />
   <link rel="stylesheet" href="../styles/deep-dive.css" />
 </head>
@@ -60,7 +61,7 @@ function buildHtml(specimen) {
   <nav class="navbar">
     <div class="nav-inner">
       <a href="../index.html" class="brand">
-        <span class="brand-icon">⚡</span>
+        <span class="brand-icon"><img src="../assets/favicon.svg" alt="" width="32" height="32" /></span>
         <span>Weird Machines Atlas</span>
       </a>
       <div class="nav-links">
@@ -71,9 +72,6 @@ function buildHtml(specimen) {
         <a href="#lab">Interactive Lab</a>
         <a href="#hardening">Hardening</a>
         <a href="#bibliography">Bibliography</a>
-      </div>
-      <div class="nav-actions">
-        <button id="btnTheme" class="btn btn-sm" title="Toggle Light/Dark Theme">🌙 Dark</button>
       </div>
     </div>
   </nav>

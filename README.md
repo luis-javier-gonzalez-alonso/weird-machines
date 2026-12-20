@@ -20,7 +20,9 @@ Then open [http://localhost:8080](http://localhost:8080) in your browser.
 
 ```text
 weird-machines/
-├── index.html                      # Main Atlas landing page (Hero, Catalog, Timeline, LangSec & Defenses)
+├── index.html                      # Main Atlas landing page (Hero, Catalog, LangSec & Defenses, Timeline)
+├── assets/
+│   └── favicon.svg                 # Custom Weird Machines Atlas SVG icon & favicon
 ├── README.md                       # Project overview & quickstart
 ├── CONTRIBUTING.md                 # Schema & guidelines for adding specimens
 ├── data/
@@ -33,7 +35,7 @@ weird-machines/
 │   └── printf-weird-machine.md     # Markdown reference guide for Printf-Oriented Programming
 ├── styles/
 │   ├── main.css                    # Entry stylesheet (@import bundle)
-│   ├── tokens.css                  # Design tokens, light/dark themes, base resets
+│   ├── tokens.css                  # Design tokens & base resets
 │   ├── layout.css                  # Sticky navbar, container, sections, footer
 │   ├── components.css              # Buttons, cards, pills, tables, modals, tabs, bibliography
 │   ├── sections.css                # Hero, catalog, timeline, LangSec & Modern Defense Stack
@@ -49,7 +51,6 @@ weird-machines/
 │   │   ├── categories.js           # Category accent palette & metadata
 │   │   └── mentalModel.js          # Mental model steps & Chomsky spectrum tiers
 │   ├── utils/
-│   │   ├── theme.js                # Light/dark theme persistence & toggle
 │   │   ├── toast.js                # Ephemeral toast notifications
 │   │   ├── clipboard.js            # Clipboard copy helper
 │   │   └── html.js                 # HTML escaping helper

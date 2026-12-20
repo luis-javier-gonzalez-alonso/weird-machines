@@ -1,10 +1,11 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>HTTP Request Smuggling (CL.TE / TE.CL Desync) — Deep Dive | The Weird Machines Atlas</title>
   <meta name="description" content="When a front-end proxy and back-end server disagree on Content-Length vs. Transfer-Encoding, one HTTP request splits into two." />
+  <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
   <link rel="stylesheet" href="../styles/main.css" />
   <link rel="stylesheet" href="../styles/deep-dive.css" />
 </head>
@@ -12,7 +13,7 @@
   <nav class="navbar">
     <div class="nav-inner">
       <a href="../index.html" class="brand">
-        <span class="brand-icon">⚡</span>
+        <span class="brand-icon"><img src="../assets/favicon.svg" alt="" width="32" height="32" /></span>
         <span>Weird Machines Atlas</span>
       </a>
       <div class="nav-links">
@@ -23,9 +24,6 @@
         <a href="#lab">Interactive Lab</a>
         <a href="#hardening">Hardening</a>
         <a href="#bibliography">Bibliography</a>
-      </div>
-      <div class="nav-actions">
-        <button id="btnTheme" class="btn btn-sm" title="Toggle Light/Dark Theme">🌙 Dark</button>
       </div>
     </div>
   </nav>
